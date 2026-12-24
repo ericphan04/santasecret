@@ -58,10 +58,19 @@
       <p class="hint">Bấm để chèn vào ô đang trỏ tới.</p>
     </div>
 
-    <div class="panel">
-      <h3>Xem trước</h3>
+    <div class="panel preview-panel">
+      <div class="preview-bar">
+        <h3 style="margin:0;">Xem trước mail</h3>
+        <div class="preview-modes">
+          <button type="button" class="btn btn-ghost btn-sm active-mode" id="modeDesktop">🖥 Desktop</button>
+          <button type="button" class="btn btn-ghost btn-sm" id="modeMobile">📱 Mobile</button>
+          <button type="button" class="btn btn-ghost btn-sm" id="modeExpand">⛶ Phóng to</button>
+        </div>
+      </div>
       <div class="preview-subject" id="previewSubject">{{ preview_subject }}</div>
-      <iframe id="previewFrame" class="preview-frame" srcdoc="{{ preview_body|e }}"></iframe>
+      <div class="preview-stage" id="previewStage">
+        <iframe id="previewFrame" class="preview-frame" scrolling="no" srcdoc="{{ preview_body|e }}"></iframe>
+      </div>
     </div>
   </aside>
 </form>
@@ -112,6 +121,54 @@
     });
   });
 
+  const frame = document.getElementById('previewFrame');
+  const stage = document.getElementById('previewStage');
+
+  function fitFrame() {
+    try {
+      const doc = frame.contentDocument || frame.contentWindow.document;
+      if (doc && doc.body) {
+        const h = Math.max(420, doc.body.scrollHeight + 16);
+        frame.style.height = h + 'px';
+      }
+    } catch (e) {}
+  }
+  frame.addEventListener('load', fitFrame);
+  setTimeout(fitFrame, 150);
+
+  document.getElementById('modeDesktop').addEventListener('click', (e) => {
+    stage.classList.remove('mobile-mode');
+    e.currentTarget.classList.add('active-mode');
+    document.getElementById('modeMobile').classList.remove('active-mode');
+    setTimeout(fitFrame, 80);
+  });
+  document.getElementById('modeMobile').addEventListener('click', (e) => {
+    stage.classList.add('mobile-mode');
+    e.currentTarget.classList.add('active-mode');
+    document.getElementById('modeDesktop').classList.remove('active-mode');
+    setTimeout(fitFrame, 80);
+  });
+  document.getElementById('modeExpand').addEventListener('click', () => {
+    const lb = document.createElement('div');
+    lb.className = 'lightbox';
+    const wrap = document.createElement('div');
+    wrap.className = 'preview-modal';
+    const bar = document.createElement('div');
+    bar.className = 'preview-bar';
+    bar.innerHTML = '<strong>' + document.getElementById('previewSubject').textContent.replace(/[<>&]/g, '') + '</strong><button type="button" class="btn btn-ghost btn-sm">Đóng ✕</button>';
+    const bigFrame = document.createElement('iframe');
+    bigFrame.className = 'preview-frame';
+    bigFrame.style.height = '76vh';
+    bigFrame.srcdoc = frame.srcdoc;
+    wrap.appendChild(bar);
+    wrap.appendChild(bigFrame);
+    wrap.addEventListener('click', e => e.stopPropagation());
+    bar.querySelector('button').addEventListener('click', () => lb.remove());
+    lb.addEventListener('click', () => lb.remove());
+    lb.appendChild(wrap);
+    document.body.appendChild(lb);
+  });
+
   async function preview() {
     const fd = new FormData();
     fd.append('subject', subject.value);
@@ -123,7 +180,7 @@
       return;
     }
     document.getElementById('previewSubject').textContent = data.subject;
-    document.getElementById('previewFrame').srcdoc = data.body;
+    frame.srcdoc = data.body;
   }
 
   document.getElementById('previewBtn').addEventListener('click', preview);

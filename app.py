@@ -117,31 +117,33 @@ DEFAULT_SETTINGS = {
     "smtp_from_email": "",
     "email_subject": "🎁 {{ party_name }} — Bạn là Secret Santa của {{ receiver_name }}!",
     "email_body": """<!doctype html>
-<html lang="vi"><body style="margin:0;padding:0;background:#0b0f19;font-family:'Segoe UI',Roboto,Helvetica,Arial,sans-serif;">
-  <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background:#0b0f19;padding:28px 12px;">
+<html lang="vi"><body style="margin:0;padding:0;background:#FBF3E4;font-family:'Segoe UI',Roboto,Helvetica,Arial,sans-serif;color:#143326;">
+  <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background:#FBF3E4;padding:24px 12px;">
     <tr><td align="center">
-      <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="max-width:560px;background:#141b2b;border:1px solid #25304a;border-radius:18px;overflow:hidden;">
-        <tr><td style="padding:26px 30px 8px 30px;">
-          <div style="font-size:12px;letter-spacing:2px;text-transform:uppercase;color:#7c8cb0;">{{ party_name }}</div>
-          <h1 style="margin:10px 0 0 0;font-size:24px;line-height:1.3;color:#f2f5ff;">Chào {{ giver_name }} 🎅</h1>
+      <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="max-width:540px;background:#FFFBF2;border:2px solid #E5D6BC;border-radius:22px;overflow:hidden;">
+        <tr><td style="background:#0D4A34;border-bottom:3px solid #E8AD42;padding:24px 26px;text-align:center;">
+          <div style="font-size:12px;letter-spacing:2px;text-transform:uppercase;color:#F7CE68;font-weight:700;">🎄 {{ party_name }}</div>
+          <h1 style="margin:8px 0 0 0;font-size:24px;line-height:1.3;color:#FFFBF2;font-family:Georgia,'Times New Roman',serif;">Chào {{ giver_name }} 🎅</h1>
         </td></tr>
-        <tr><td style="padding:14px 30px 0 30px;color:#b9c4dc;font-size:15px;line-height:1.65;">
-          <p style="margin:0 0 14px 0;">Tên đã được bốc. Bạn sẽ chuẩn bị quà cho:</p>
-          <div style="background:#1b2439;border:1px solid #2c3a5c;border-radius:14px;padding:18px 20px;margin:0 0 18px 0;">
-            <div style="font-size:26px;font-weight:700;color:#ffd166;">{{ receiver_name }}</div>
-            <div style="margin-top:6px;color:#8f9dbd;font-size:13px;">{{ budget_line }}</div>
-            <div style="margin-top:2px;color:#8f9dbd;font-size:13px;">{{ event_date_line }}</div>
+        <tr><td style="padding:24px 26px 8px 26px;color:#143326;font-size:15px;line-height:1.65;">
+          <p style="margin:0 0 14px 0;color:#4D6B5D;">Tên đã được bốc thăm kín! Năm nay bạn sẽ là Secret Santa chuẩn bị quà cho:</p>
+          <div style="background:#0D4A34;border:2px solid #E8AD42;border-radius:16px;padding:20px;margin:0 0 20px 0;text-align:center;">
+            <div style="font-size:11px;letter-spacing:2px;text-transform:uppercase;color:#F7CE68;font-weight:700;">✨ Người nhận quà của bạn ✨</div>
+            <div style="font-size:28px;font-weight:800;color:#FFFBF2;margin:8px 0 10px 0;font-family:Georgia,'Times New Roman',serif;">{{ receiver_name }}</div>
+            <div style="color:#FBF3E4;font-size:13px;opacity:0.9;">🎁 {{ budget_line }}</div>
+            <div style="margin-top:3px;color:#FBF3E4;font-size:13px;opacity:0.9;">📅 {{ event_date_line }}</div>
           </div>
-          <p style="margin:0 0 18px 0;">Xem wishlist của <strong style="color:#f2f5ff;">{{ receiver_name }}</strong> để chọn quà chuẩn hơn:</p>
-          <p style="margin:0 0 22px 0;">
-            <a href="{{ wishlist_url }}" style="display:inline-block;background:#e63946;color:#ffffff;text-decoration:none;font-weight:600;font-size:15px;padding:13px 24px;border-radius:10px;">Mở wishlist</a>
+          <p style="margin:0 0 14px 0;text-align:center;color:#4D6B5D;">Mở trang cá nhân của bạn để xem wishlist của <strong style="color:#0D4A34;">{{ receiver_name }}</strong>, đánh dấu món đã mua và thêm wishlist của riêng bạn:</p>
+          <p style="margin:0 0 18px 0;text-align:center;">
+            <a href="{{ personal_url }}" style="display:inline-block;background:#C81E2B;color:#FFFBF2;text-decoration:none;font-weight:700;font-size:15px;padding:13px 26px;border-radius:12px;">🎁 Mở trang cá nhân của bạn</a>
           </p>
-          <p style="margin:0 0 8px 0;color:#8f9dbd;font-size:13px;">Trang cá nhân của bạn (xem lại người mình tặng, đánh dấu quà đã mua):</p>
-          <p style="margin:0 0 20px 0;"><a href="{{ personal_url }}" style="color:#7fb2ff;font-size:13px;">{{ personal_url }}</a></p>
+          <p style="margin:0 0 18px 0;text-align:center;font-size:13px;color:#527062;">
+            Hoặc mở nhanh wishlist của {{ receiver_name }}: <a href="{{ wishlist_url }}" style="color:#C81E2B;font-weight:600;">Xem wishlist ↗</a>
+          </p>
         </td></tr>
-        <tr><td style="padding:0 30px 26px 30px;color:#5f6c8a;font-size:12px;line-height:1.6;border-top:1px solid #25304a;">
-          <p style="margin:16px 0 0 0;">Giữ bí mật nhé — đừng để {{ receiver_name }} biết. Người tổ chức: {{ organizer_name }}.</p>
-          <p style="margin:10px 0 0 0;">Gửi tự động bởi {{ app_title }} · {{ year }}</p>
+        <tr><td style="padding:16px 26px 22px 26px;background:#F4E6CE;color:#527062;font-size:12.5px;line-height:1.6;text-align:center;border-top:1px solid #E5D6BC;">
+          <p style="margin:0;">🔒 Giữ bí mật nhé — đừng để <strong>{{ receiver_name }}</strong> biết! Host: {{ organizer_name }}.</p>
+          <p style="margin:6px 0 0 0;opacity:0.8;">Gửi từ {{ app_title }} · {{ year }}</p>
         </td></tr>
       </table>
     </td></tr>
