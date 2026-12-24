@@ -171,6 +171,9 @@ res_img = client.get(f"/uploads/{item['image_path']}")
 check("serve ảnh wishlist 200", res_img.status_code == 200 and res_img.data.startswith(b"\x89PNG"))
 
 client.post(f"/p/{me['token']}/note", data={"note": "Thích màu xanh"}, follow_redirects=True)
+with santa.app.app_context():
+    st = santa.party_stats(santa.party_by_token(party_token))
+check("party_stats đếm đúng người đã có wishlist", st["with_wishlist"] == 1 and st["no_wishlist"] == 4)
 res = client.get(f"/wish/{me['wishlist_slug']}")
 check("wishlist công khai 200 + hiện note", res.status_code == 200 and "Sách" in res.get_data(as_text=True) and "Thích màu xanh" in res.get_data(as_text=True))
 

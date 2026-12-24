@@ -18,6 +18,7 @@
     <h1 class="display-sm">{{ party.name }}</h1>
     <p class="lede">
       {{ stats.total }} người ·
+      {{ stats.with_wishlist }}/{{ stats.total }} đã có wishlist ·
       {% if party.budget %}{{ party.budget }} {{ party.currency }} ·{% endif %}
       {% if party.event_date %}{{ party.event_date }} ·{% endif %}
       {{ stats.exclusions }} cặp loại trừ
@@ -31,7 +32,10 @@
       </form>
     {% else %}
       <a class="btn btn-ghost" href="{{ url_for('email_composer', token=party.token) }}">Preview / Sửa mail ✉</a>
-      <form method="post" action="{{ url_for('do_draw', token=party.token) }}">
+      <form method="post" action="{{ url_for('do_draw', token=party.token) }}"
+            {% if stats.no_email == 0 and stats.no_wishlist > 0 %}
+              onsubmit="return confirm('Còn {{ stats.no_wishlist }} người chưa nhập wishlist. Vẫn chia tên ngay? (Mọi người vẫn có thể bổ sung wishlist sau khi chia)');"
+            {% endif %}>
         <button class="btn btn-primary btn-lg" {{ 'disabled' if stats.no_email > 0 }}
                 title="{{ 'Cần điền đủ email cho tất cả người chơi trước khi chia tên' if stats.no_email > 0 else 'Bắt đầu chia tên' }}">
           {{ 'Thiếu ' ~ stats.no_email ~ ' email' if stats.no_email > 0 else 'Chia tên ✦' }}
@@ -46,6 +50,20 @@
   <b>Chưa đủ email để chia tên (còn thiếu {{ stats.no_email }} người):</b>
   {{ stats.missing_names[:6]|join(', ') }}{% if stats.missing_names|length > 6 %}…{% endif %}.
   Điền trực tiếp ở bảng bên dưới hoặc bấm <b>Đồng bộ ngay 🔄</b> sau khi mọi người cập nhật trên Google Sheet.
+</div>
+{% endif %}
+
+{% if stats.no_wishlist > 0 %}
+<div class="banner banner-info" style="display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:12px;">
+  <div>
+    <b>📝 Chưa nhập wishlist ({{ stats.no_wishlist }}/{{ stats.total }} người):</b>
+    {{ stats.no_wishlist_names[:6]|join(', ') }}{% if stats.no_wishlist_names|length > 6 %}…{% endif %}.
+    <span style="opacity:.85;">(Không bắt buộc — vẫn chia tên được, họ tự thêm sau cũng tự cập nhật.)</span>
+  </div>
+  <form method="post" action="{{ url_for('remind_wishlist', token=party.token) }}" style="margin:0;"
+        onsubmit="return confirm('Gửi mail nhắc điền wishlist tới những người chưa nhập (và đã có email)?');">
+    <button class="btn btn-ghost btn-sm" {{ 'disabled' if not smtp_ok[0] }}>Nhắc qua mail 📩</button>
+  </form>
 </div>
 {% endif %}
 
@@ -68,7 +86,7 @@
   <div class="panel">
     <div class="table-scroll">
     <table class="table">
-      <thead><tr><th>#</th><th>Tên</th><th>Email</th><th>Link riêng</th><th></th></tr></thead>
+      <thead><tr><th>#</th><th>Tên</th><th>Email</th><th>Wishlist</th><th>Link riêng</th><th></th></tr></thead>
       <tbody>
       {% for p in participants %}
         <tr>
@@ -85,6 +103,15 @@
                 <input type="email" name="email" placeholder="Nhập email..." required style="min-height:34px;padding:5px 10px;font-size:13.5px;min-width:170px;">
                 <button class="btn btn-ghost btn-sm" style="min-height:34px;">Lưu</button>
               </form>
+            {% endif %}
+          </td>
+          <td>
+            {% if p.wish_count > 0 %}
+              <span class="tag tag-green">✓ {{ p.wish_count }} món</span>
+            {% elif p.wishlist_note %}
+              <span class="tag tag-gold">✓ ghi chú</span>
+            {% else %}
+              <span class="tag tag-muted">chưa nhập</span>
             {% endif %}
           </td>
           <td><a href="{{ url_for('participant', token=p.token) }}" class="mini-link">mở ↗</a></td>

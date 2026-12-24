@@ -235,7 +235,8 @@ def party_or_404(token: str):
 
 def participants_of(party_id: int):
     return db().execute(
-        "SELECT * FROM participants WHERE party_id=? ORDER BY is_organizer DESC, id ASC",
+        "SELECT p.*, (SELECT COUNT(*) FROM wishlist_items w WHERE w.participant_id = p.id) AS wish_count "
+        "FROM participants p WHERE p.party_id=? ORDER BY p.is_organizer DESC, p.id ASC",
         (party_id,)).fetchall()
 
 
@@ -278,11 +279,14 @@ def party_stats(party) -> dict:
     pid = party["id"]
     people = participants_of(pid)
     missing = [p["name"] for p in people if not is_email(p["email"])]
+    no_wish = [p["name"] for p in people if p["wish_count"] == 0 and not (p["wishlist_note"] or "").strip()]
     with_email = len(people) - len(missing)
     done = sum(1 for p in people if p["receiver_id"])
     excl = db().execute("SELECT COUNT(*) c FROM exclusions WHERE party_id=?", (pid,)).fetchone()["c"]
     return {"total": len(people), "with_email": with_email, "assigned": done,
-            "exclusions": excl, "no_email": len(missing), "missing_names": missing}
+            "exclusions": excl, "no_email": len(missing), "missing_names": missing,
+            "with_wishlist": len(people) - len(no_wish), "no_wishlist": len(no_wish),
+            "no_wishlist_names": no_wish}
 
 
 # ------------------------------------------------------------ draw engine ---
@@ -762,6 +766,56 @@ def delete_participant(token, pid):
     invalidate_draw(party["id"])
     db().commit()
     flash(f"Đã xoá {row['name']}.", "ok")
+    return redirect(url_for("admin", token=token))
+
+
+@app.post("/party/<token>/remind-wishlist")
+def remind_wishlist(token):
+    party = party_or_404(token)
+    rows = participants_of(party["id"])
+    targets = [
+        p for p in rows
+        if is_email(p["email"]) and p["wish_count"] == 0 and not (p["wishlist_note"] or "").strip()
+    ]
+    if not targets:
+        flash("Không có ai cần nhắc (mọi người đã điền wishlist hoặc chưa có email).", "ok")
+        return redirect(url_for("admin", token=token))
+    org = next((p["name"] for p in rows if p["is_organizer"]), "Host")
+    sent = failed = 0
+    errors = []
+    for p in targets:
+        personal_url = f"{base_url()}/p/{p['token']}"
+        subject = f"📝 {party['name']} — Nhắc nhẹ: Điền wishlist Secret Santa nhé!"
+        html_body = f"""<!doctype html>
+<html lang="vi"><body style="margin:0;padding:0;background:#FBF3E4;font-family:'Segoe UI',Roboto,Helvetica,Arial,sans-serif;color:#143326;">
+  <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background:#FBF3E4;padding:24px 12px;">
+    <tr><td align="center">
+      <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="max-width:520px;background:#FFFBF2;border:2px solid #E5D6BC;border-radius:20px;overflow:hidden;">
+        <tr><td style="background:#0D4A34;border-bottom:3px solid #E8AD42;padding:22px 24px;text-align:center;">
+          <div style="font-size:12px;letter-spacing:2px;text-transform:uppercase;color:#F7CE68;font-weight:700;">🎄 {party['name']}</div>
+          <h1 style="margin:8px 0 0 0;font-size:22px;color:#FFFBF2;font-family:Georgia,serif;">Chào {p['name']} 🎅</h1>
+        </td></tr>
+        <tr><td style="padding:22px 24px;font-size:15px;line-height:1.65;color:#4D6B5D;">
+          <p style="margin:0 0 14px 0;">Host <strong style="color:#0D4A34;">{org}</strong> chuẩn bị bấm bốc thăm Secret Santa rồi! Bạn vào link riêng bên dưới để thêm vài món quà gợi ý (có thể kèm link shop & ảnh) để ông già Noel của bạn chọn quà chuẩn gu hơn nhé:</p>
+          <p style="margin:0 0 18px 0;text-align:center;">
+            <a href="{personal_url}" style="display:inline-block;background:#C81E2B;color:#FFFBF2;text-decoration:none;font-weight:700;font-size:15px;padding:13px 26px;border-radius:12px;">📝 Điền wishlist của bạn</a>
+          </p>
+          <p style="margin:0;font-size:12.5px;color:#527062;text-align:center;">🔒 Đây là link cá nhân của riêng bạn — giữ kín để xem kết quả sau khi bốc thăm nhé.</p>
+        </td></tr>
+      </table>
+    </td></tr>
+  </table>
+</body></html>"""
+        ok, err = send_mail(p["email"], subject, html_body)
+        if ok:
+            sent += 1
+        else:
+            failed += 1
+            errors.append(f"{p['name']}: {err}")
+    msg = f"Đã gửi mail nhắc điền wishlist: {sent} thành công"
+    if failed:
+        msg += f", {failed} lỗi — " + " | ".join(errors[:2])
+    flash(msg, "ok" if not failed else "warn")
     return redirect(url_for("admin", token=token))
 
 
