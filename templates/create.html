@@ -71,8 +71,8 @@
 
     <div class="row-2">
       <label class="field">
-        <span>Ngân sách gợi ý</span>
-        <input type="text" name="budget" placeholder="VD: 200000">
+        <span>Ngân sách bắt buộc *</span>
+        <input type="text" name="budget" required value="Dưới 200k" placeholder="VD: Dưới 200k">
       </label>
       <label class="field">
         <span>Đơn vị tiền</span>
@@ -197,6 +197,10 @@
           document.querySelector('[name=party_name]').focus();
           return;
         }
+        if (!document.querySelector('[name=budget]').value.trim()) {
+          document.querySelector('[name=budget]').focus();
+          return;
+        }
       }
       go(target);
     });
@@ -224,7 +228,7 @@
       <div class="review-block">
         <div class="review-label">Party</div>
         <div class="review-value">${escapeAttr(partyName || '(chưa đặt tên)')}</div>
-        <div class="review-sub">${date ? 'Ngày: ' + date : 'Chưa chốt ngày'} · ${budget ? budget + ' ' + currency : 'Không đặt ngân sách'} · ${joinOpen ? 'Mở vào bằng link' : 'Chỉ người được mời'}</div>
+        <div class="review-sub">${date ? 'Ngày: ' + date : 'Chưa chốt ngày'} · Ngân sách bắt buộc: ${escapeAttr(budget || 'Dưới 200k')} ${currency} · ${joinOpen ? 'Mở vào bằng link' : 'Chỉ người được mời'}</div>
       </div>
       <div class="review-block">
         <div class="review-label">${people.length + 1} người tham gia</div>

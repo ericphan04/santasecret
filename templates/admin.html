@@ -19,7 +19,7 @@
     <p class="lede">
       {{ stats.total }} người ·
       {{ stats.with_wishlist }}/{{ stats.total }} đã có wishlist ·
-      {% if party.budget %}{{ party.budget }} {{ party.currency }} ·{% endif %}
+      {% if party.budget %}Ngân sách bắt buộc: {{ party.budget }} {{ party.currency }} ·{% endif %}
       {% if party.event_date %}{{ party.event_date }} ·{% endif %}
       {{ stats.exclusions }} cặp loại trừ
     </p>
@@ -205,7 +205,7 @@
         <label class="field"><span>Ngày trao quà</span><input type="date" name="event_date" value="{{ party.event_date }}"></label>
       </div>
       <div class="row-2">
-        <label class="field"><span>Ngân sách</span><input name="budget" value="{{ party.budget }}"></label>
+        <label class="field"><span>Ngân sách bắt buộc *</span><input name="budget" required value="{{ party.budget or 'Dưới 200k' }}"></label>
         <label class="field">
           <span>Đơn vị</span>
           <select name="currency">

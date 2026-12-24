@@ -7,7 +7,7 @@
   <h1 class="display-sm">Chào {{ me.name }} 🎅</h1>
   <div class="meta-strip">
     {% if me.gender %}<span class="meta-chip">👤 {{ me.gender }}</span>{% endif %}
-    {% if party.budget %}<span class="meta-chip">🎁 Ngân sách: {{ party.budget }} {{ party.currency }}</span>{% endif %}
+    <span class="meta-chip">🎁 Ngân sách bắt buộc: {{ party.budget or 'Dưới 200k' }} {{ party.currency }}</span>
     {% if party.event_date %}<span class="meta-chip">📅 Trao quà: {{ party.event_date }}</span>{% endif %}
     {% if party.note %}<span class="meta-chip">📝 {{ party.note }}</span>{% endif %}
   </div>

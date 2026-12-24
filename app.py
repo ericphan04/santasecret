@@ -55,7 +55,7 @@ CREATE TABLE IF NOT EXISTS parties (
     id              INTEGER PRIMARY KEY AUTOINCREMENT,
     token           TEXT NOT NULL UNIQUE,
     name            TEXT NOT NULL,
-    budget          TEXT NOT NULL DEFAULT '',
+    budget          TEXT NOT NULL DEFAULT 'Dưới 200k',
     currency        TEXT NOT NULL DEFAULT 'VNĐ',
     event_date      TEXT NOT NULL DEFAULT '',
     note            TEXT NOT NULL DEFAULT '',
@@ -395,7 +395,7 @@ PLACEHOLDER_DOC = [
     ("{{ receiver_name }}", "Tên người mà họ phải tặng quà"),
     ("{{ party_name }}", "Tên party"),
     ("{{ organizer_name }}", "Tên người tổ chức"),
-    ("{{ budget_line }}", "Câu ngân sách, vd: Ngân sách gợi ý: 200.000 VNĐ"),
+    ("{{ budget_line }}", "Câu ngân sách bắt buộc, vd: Ngân sách bắt buộc: Dưới 200k VNĐ"),
     ("{{ event_date_line }}", "Câu ngày tổ chức"),
     ("{{ wishlist_url }}", "Link wishlist của người được tặng"),
     ("{{ personal_url }}", "Link trang cá nhân của người nhận mail"),
@@ -410,8 +410,8 @@ def email_context(party, giver, receiver, base_url: str) -> dict:
     org = conn.execute(
         "SELECT name FROM participants WHERE party_id=? AND is_organizer=1 LIMIT 1",
         (party["id"],)).fetchone()
-    budget = (party["budget"] or "").strip()
-    budget_line = f"Ngân sách gợi ý: {budget} {party['currency']}".strip() if budget else "Ngân sách: tự do — miễn là có tâm."
+    budget = (party["budget"] or "").strip() or "Dưới 200k"
+    budget_line = f"Ngân sách bắt buộc: {budget} {party['currency']}".strip()
     date_raw = (party["event_date"] or "").strip()
     if date_raw:
         try:
@@ -672,7 +672,7 @@ def create_submit():
     name = (request.form.get("party_name") or "").strip()
     organizer = (request.form.get("organizer_name") or "").strip()
     org_email = clean_email(request.form.get("organizer_email"))
-    budget = (request.form.get("budget") or "").strip()
+    budget = (request.form.get("budget") or "").strip() or "Dưới 200k"
     currency = (request.form.get("currency") or "VNĐ").strip()
     event_date = (request.form.get("event_date") or "").strip()
     note = (request.form.get("note") or "").strip()
@@ -742,7 +742,7 @@ def admin_settings(token):
     db().execute(
         "UPDATE parties SET name=?, budget=?, currency=?, event_date=?, note=?, join_open=? WHERE id=?",
         ((request.form.get("party_name") or party["name"]).strip(),
-         (request.form.get("budget") or "").strip(),
+         (request.form.get("budget") or "").strip() or "Dưới 200k",
          (request.form.get("currency") or party["currency"]).strip(),
          (request.form.get("event_date") or "").strip(),
          (request.form.get("note") or "").strip(),

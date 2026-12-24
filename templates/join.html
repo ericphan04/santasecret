@@ -16,7 +16,7 @@
       <span class="pill">🎁 Lời mời Secret Santa</span>
       <h1 class="display-sm">{{ party.name }}</h1>
       <div class="meta-strip" style="justify-content:center; margin-bottom:14px;">
-        {% if party.budget %}<span class="meta-chip">💰 {{ party.budget }} {{ party.currency }}</span>{% endif %}
+        <span class="meta-chip">💰 Ngân sách bắt buộc: {{ party.budget or 'Dưới 200k' }} {{ party.currency }}</span>
         {% if party.event_date %}<span class="meta-chip">📅 {{ party.event_date }}</span>{% endif %}
       </div>
     </div>
