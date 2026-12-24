@@ -218,6 +218,11 @@ res = client.post("/settings/login", data={"passcode": "santa2025"}, follow_redi
 check("đăng nhập settings", "SMTP" in res.get_data(as_text=True))
 
 # ------------------------------------------------------------------ broken ---
+sample_csv = ",STT,Tên hiển thị,Email (Gmail),Ghi chú\n,1,Trung Hiếu,hieu@gmail.com ,thích sách\n,2,Hải Đăng,,\n"
+parsed = santa.parse_sheet_csv(sample_csv)
+check("parse_sheet_csv đọc đúng tên/email/ghi chú",
+      len(parsed) == 2 and parsed[0] == ("Trung Hiếu", "hieu@gmail.com", "thích sách") and parsed[1] == ("Hải Đăng", "", ""))
+
 res = client.get("/party/khong-ton-tai")
 check("token sai -> 404", res.status_code == 404)
 res = client.get("/health")

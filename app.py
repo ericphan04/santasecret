@@ -12,6 +12,8 @@ Luồng nghiệp vụ (mirror từ mô hình party/participants/exclusions/draw/
 """
 from __future__ import annotations
 
+import csv
+import io
 import os
 import random
 import re
@@ -19,6 +21,8 @@ import secrets
 import smtplib
 import sqlite3
 import sys
+import urllib.error
+import urllib.request
 from datetime import datetime
 from email.message import EmailMessage
 from email.utils import formataddr
@@ -55,6 +59,7 @@ CREATE TABLE IF NOT EXISTS parties (
     join_open       INTEGER NOT NULL DEFAULT 0,
     drawn           INTEGER NOT NULL DEFAULT 0,
     drawn_at        TEXT,
+    sheet_url       TEXT NOT NULL DEFAULT '',
     created_at      TEXT NOT NULL
 );
 
@@ -160,6 +165,9 @@ def close_db(_exc):
 def init_db() -> None:
     conn = sqlite3.connect(DB_PATH)
     conn.executescript(SCHEMA)
+    cols = {r[1] for r in conn.execute("PRAGMA table_info(parties)").fetchall()}
+    if "sheet_url" not in cols:
+        conn.execute("ALTER TABLE parties ADD COLUMN sheet_url TEXT NOT NULL DEFAULT ''")
     for key, value in DEFAULT_SETTINGS.items():
         conn.execute("INSERT OR IGNORE INTO settings(key, value) VALUES (?, ?)", (key, value))
     row = conn.execute("SELECT value FROM settings WHERE key='passcode_hash'").fetchone()
@@ -404,6 +412,104 @@ def clean_url(value: str) -> str:
     return ""
 
 
+def sheet_csv_url(url: str) -> str:
+    url = (url or "").strip()
+    m = re.search(r"docs\.google\.com/spreadsheets/d/([A-Za-z0-9_-]+)", url)
+    if not m:
+        raise DrawError("Link không phải Google Sheets hợp lệ.")
+    sheet_id = m.group(1)
+    gid_m = re.search(r"[#&?]gid=(\d+)", url)
+    export_url = f"https://docs.google.com/spreadsheets/d/{sheet_id}/export?format=csv"
+    if gid_m:
+        export_url += f"&gid={gid_m.group(1)}"
+    return export_url
+
+
+def parse_sheet_csv(csv_text: str) -> list[tuple[str, str, str]]:
+    """Trả về list (name, email, note) từ CSV xuất từ Google Sheets."""
+    rows = list(csv.reader(io.StringIO(csv_text.lstrip("\ufeff"))))
+    name_idx = email_idx = note_idx = None
+    start_row = 0
+
+    for idx, row in enumerate(rows):
+        norm = [c.strip().lower() for c in row]
+        n_i = next((i for i, c in enumerate(norm) if "tên" in c or c in ("name", "full name", "họ tên", "họ và tên")), None)
+        e_i = next((i for i, c in enumerate(norm) if "email" in c or "gmail" in c or "mail" in c), None)
+        if n_i is not None and e_i is not None:
+            name_idx, email_idx = n_i, e_i
+            note_idx = next((i for i, c in enumerate(norm) if "ghi chú" in c or "note" in c or "wishlist" in c), None)
+            start_row = idx + 1
+            break
+
+    if name_idx is None:
+        # fallback: cột 0 = tên, cột 1 = email, cột 2 = ghi chú
+        name_idx, email_idx, note_idx, start_row = 0, 1, 2, 0
+
+    people = []
+    seen = set()
+    for row in rows[start_row:]:
+        if name_idx >= len(row):
+            continue
+        nm = row[name_idx].strip()
+        if not nm or nm.isdigit():
+            continue
+        key = nm.lower()
+        if key in seen:
+            continue
+        seen.add(key)
+        em = clean_email(row[email_idx]) if (email_idx is not None and email_idx < len(row)) else ""
+        note = row[note_idx].strip() if (note_idx is not None and note_idx < len(row)) else ""
+        people.append((nm, em, note))
+    return people
+
+
+def sync_party_from_sheet(party, raw_url: str) -> tuple[int, int, int]:
+    export_url = sheet_csv_url(raw_url)
+    req = urllib.request.Request(export_url, headers={"User-Agent": "SantaDraw/1.0"})
+    try:
+        with urllib.request.urlopen(req, timeout=15) as resp:
+            csv_text = resp.read().decode("utf-8", errors="replace")
+    except Exception as exc:
+        raise DrawError(f"Không tải được Google Sheet (kiểm tra quyền 'Bất kỳ ai có liên kết đều xem được'): {exc}") from exc
+
+    if "<html" in csv_text[:400].lower():
+        raise DrawError("Google Sheet chưa bật chia sẻ công khai ('Bất kỳ ai có liên kết đều xem được').")
+
+    people = parse_sheet_csv(csv_text)
+    if not people:
+        raise DrawError("Không đọc được người chơi nào từ Google Sheet.")
+
+    conn = db()
+    existing = {
+        r["name"].strip().lower(): r
+        for r in participants_of(party["id"])
+    }
+    added = updated = 0
+    for nm, em, note in people:
+        key = nm.lower()
+        if key in existing:
+            cur = existing[key]
+            new_em = em or cur["email"]
+            new_note = note if note else cur["wishlist_note"]
+            if new_em != cur["email"] or new_note != cur["wishlist_note"]:
+                conn.execute(
+                    "UPDATE participants SET email=?, wishlist_note=? WHERE id=?",
+                    (new_em, new_note, cur["id"]))
+                updated += 1
+        else:
+            conn.execute(
+                "INSERT INTO participants(party_id, name, email, token, wishlist_slug, is_organizer, wishlist_note, created_at) "
+                "VALUES (?,?,?,?,?,0,?,?)",
+                (party["id"], nm, em, new_token(), new_token(), note, now_iso()))
+            added += 1
+
+    conn.execute("UPDATE parties SET sheet_url=? WHERE id=?", (raw_url.strip(), party["id"]))
+    if added and party["drawn"]:
+        invalidate_draw(party["id"])
+    conn.commit()
+    return added, updated, len(people)
+
+
 def smtp_ready() -> tuple[bool, str]:
     host = get_setting("smtp_host").strip()
     user = get_setting("smtp_user").strip()
@@ -602,6 +708,27 @@ def delete_participant(token, pid):
     invalidate_draw(party["id"])
     db().commit()
     flash(f"Đã xoá {row['name']}.", "ok")
+    return redirect(url_for("admin", token=token))
+
+
+@app.post("/party/<token>/sync-sheet")
+def sync_sheet(token):
+    party = party_or_404(token)
+    raw_url = (request.form.get("sheet_url") or party["sheet_url"] or "").strip()
+    if not raw_url:
+        flash("Dán link Google Sheet trước đã.", "error")
+        return redirect(url_for("admin", token=token))
+    try:
+        added, updated, total = sync_party_from_sheet(party, raw_url)
+    except DrawError as exc:
+        flash(str(exc), "error")
+        return redirect(url_for("admin", token=token))
+    msg = f"Đã đồng bộ Google Sheet ({total} người): thêm {added}, cập nhật {updated}."
+    if added and party["drawn"]:
+        msg += " Có người mới — cần chia tên lại."
+        flash(msg, "warn")
+    else:
+        flash(msg, "ok")
     return redirect(url_for("admin", token=token))
 
 

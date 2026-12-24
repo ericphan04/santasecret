@@ -85,6 +85,20 @@
       <button class="btn btn-ghost">Thêm</button>
     </form>
 
+    <div class="details" style="margin-top:16px;">
+      <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;">
+        <strong style="color:var(--pine-deep);font-size:14px;">📊 Liên kết Google Sheet</strong>
+        {% if party.sheet_url %}
+          <a href="{{ party.sheet_url }}" target="_blank" rel="noopener" class="mini-link">Mở Sheet ↗</a>
+        {% endif %}
+      </div>
+      <form method="post" action="{{ url_for('sync_sheet', token=party.token) }}" class="inline-form" style="margin:10px 0 4px;">
+        <input type="text" name="sheet_url" value="{{ party.sheet_url }}" placeholder="https://docs.google.com/spreadsheets/d/..." required>
+        <button class="btn btn-pine btn-sm">Đồng bộ ngay 🔄</button>
+      </form>
+      <p class="hint" style="margin:4px 0 0;">Tự lấy cột Tên, Email (Gmail) và Ghi chú. Bấm đồng bộ lại bất cứ khi nào mọi người điền thêm email — không làm mất link riêng của người cũ.</p>
+    </div>
+
     <div class="copyline">
       <input id="joinLink" readonly value="{{ base }}/join/{{ party.token }}">
       <button class="btn btn-ghost btn-sm" data-copy="joinLink">Copy link mời</button>
