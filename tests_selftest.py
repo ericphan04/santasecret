@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
 """Self-test: dựng DB tạm, chạy toàn bộ luồng nghiệp vụ, kiểm tra ràng buộc chia tên."""
+import io
 import os
 import random
 import sys
@@ -10,6 +11,7 @@ TMP = os.path.join(tempfile.gettempdir(), "santadraw_selftest.db")
 if os.path.exists(TMP):
     os.remove(TMP)
 os.environ["SANTA_DB"] = TMP
+os.environ["SANTA_UPLOADS"] = os.path.join(tempfile.gettempdir(), "santadraw_selftest_uploads")
 
 try:
     sys.stdout.reconfigure(encoding="utf-8", errors="replace")
@@ -140,14 +142,26 @@ check("trang người chơi 200", res.status_code == 200)
 check("hiện tên người được tặng", santee["name"] in html)
 check("không lộ bảng phân công của người khác", "Bảng phân công" not in html)
 
-client.post(f"/p/{me['token']}/wishlist", data={"title": "Sách", "url": "https://example.com", "note": "bìa cứng"},
+fake_png = b"\x89PNG\r\n\x1a\n\x00\x00\x00\rIHDR\x00\x00\x00\x01\x00\x00\x00\x01\x08\x02\x00\x00\x00\x90wS\xde"
+client.post(f"/p/{me['token']}/wishlist",
+            data={"title": "Sách", "url": "https://example.com", "note": "bìa cứng",
+                  "image": (io.BytesIO(fake_png), "gift.png")},
+            content_type="multipart/form-data",
             follow_redirects=True)
 client.post(f"/p/{me['token']}/wishlist", data={"title": "Bad", "url": "javascript:alert(1)", "note": ""},
             follow_redirects=True)
+client.post(f"/p/{me['token']}/wishlist",
+            data={"title": "BadImg", "url": "", "note": "",
+                  "image": (io.BytesIO(b"not-an-image"), "evil.png")},
+            content_type="multipart/form-data",
+            follow_redirects=True)
 with santa.app.app_context():
     items = santa.db().execute("SELECT * FROM wishlist_items WHERE participant_id=?", (me["id"],)).fetchall()
-check("thêm wishlist item hợp lệ & chặn javascript: URL", len(items) == 1 and items[0]["title"] == "Sách")
+check("thêm wishlist item + ảnh hợp lệ & chặn URL/ảnh giả",
+      len(items) == 1 and items[0]["title"] == "Sách" and items[0]["image_path"].endswith(".png"))
 item = items[0]
+res_img = client.get(f"/uploads/{item['image_path']}")
+check("serve ảnh wishlist 200", res_img.status_code == 200 and res_img.data.startswith(b"\x89PNG"))
 
 client.post(f"/p/{me['token']}/note", data={"note": "Thích màu xanh"}, follow_redirects=True)
 res = client.get(f"/wish/{me['wishlist_slug']}")

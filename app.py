@@ -28,14 +28,16 @@ from email.message import EmailMessage
 from email.utils import formataddr
 
 from flask import (Flask, abort, flash, g, jsonify, redirect, render_template,
-                   request, session, url_for)
+                   request, send_from_directory, session, url_for)
 from jinja2 import Template
 from werkzeug.middleware.proxy_fix import ProxyFix
 from werkzeug.security import check_password_hash, generate_password_hash
 
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 DB_PATH = os.environ.get("SANTA_DB", os.path.join(BASE_DIR, "santa.db"))
+UPLOAD_DIR = os.environ.get("SANTA_UPLOADS", os.path.join(BASE_DIR, "uploads"))
 APP_TITLE = "SantaDraw"
+ALLOWED_IMG_EXTS = {".jpg", ".jpeg", ".png", ".webp", ".gif"}
 
 sys.setrecursionlimit(20000)
 
@@ -43,6 +45,7 @@ app = Flask(__name__)
 app.wsgi_app = ProxyFix(app.wsgi_app, x_for=1, x_proto=1, x_host=1)
 app.secret_key = os.environ.get("SANTA_SECRET", "sanTadraw-local-dev-secret")
 app.config["JSON_AS_ASCII"] = False
+app.config["MAX_CONTENT_LENGTH"] = 6 * 1024 * 1024  # 6 MB
 
 
 # ---------------------------------------------------------------- database ---
@@ -89,6 +92,7 @@ CREATE TABLE IF NOT EXISTS wishlist_items (
     title           TEXT NOT NULL,
     url             TEXT NOT NULL DEFAULT '',
     note            TEXT NOT NULL DEFAULT '',
+    image_path      TEXT NOT NULL DEFAULT '',
     claimed_by      INTEGER REFERENCES participants(id) ON DELETE SET NULL,
     created_at      TEXT NOT NULL
 );
@@ -168,6 +172,10 @@ def init_db() -> None:
     cols = {r[1] for r in conn.execute("PRAGMA table_info(parties)").fetchall()}
     if "sheet_url" not in cols:
         conn.execute("ALTER TABLE parties ADD COLUMN sheet_url TEXT NOT NULL DEFAULT ''")
+    wcols = {r[1] for r in conn.execute("PRAGMA table_info(wishlist_items)").fetchall()}
+    if "image_path" not in wcols:
+        conn.execute("ALTER TABLE wishlist_items ADD COLUMN image_path TEXT NOT NULL DEFAULT ''")
+    os.makedirs(UPLOAD_DIR, exist_ok=True)
     for key, value in DEFAULT_SETTINGS.items():
         conn.execute("INSERT OR IGNORE INTO settings(key, value) VALUES (?, ?)", (key, value))
     row = conn.execute("SELECT value FROM settings WHERE key='passcode_hash'").fetchone()
@@ -410,6 +418,29 @@ def clean_url(value: str) -> str:
     if re.match(r"^https?://", value, re.IGNORECASE):
         return value
     return ""
+
+
+def save_wishlist_image(file_storage) -> str:
+    if not file_storage or not file_storage.filename:
+        return ""
+    ext = os.path.splitext(file_storage.filename)[1].lower()
+    if ext not in ALLOWED_IMG_EXTS:
+        raise DrawError("Chỉ hỗ trợ ảnh JPG, PNG, WEBP hoặc GIF.")
+    head = file_storage.stream.read(16)
+    file_storage.stream.seek(0)
+    valid_magic = (
+        head.startswith(b"\xff\xd8\xff")
+        or head.startswith(b"\x89PNG\r\n\x1a\n")
+        or head.startswith(b"GIF87a")
+        or head.startswith(b"GIF89a")
+        or (head.startswith(b"RIFF") and head[8:12] == b"WEBP")
+    )
+    if not valid_magic:
+        raise DrawError("File tải lên không phải ảnh hợp lệ.")
+    os.makedirs(UPLOAD_DIR, exist_ok=True)
+    fname = f"{secrets.token_urlsafe(12)}{ext}"
+    file_storage.save(os.path.join(UPLOAD_DIR, fname))
+    return fname
 
 
 def sheet_csv_url(url: str) -> str:
@@ -986,6 +1017,11 @@ def participant(token):
     )
 
 
+@app.get("/uploads/<path:filename>")
+def uploaded_file(filename):
+    return send_from_directory(UPLOAD_DIR, filename)
+
+
 @app.post("/p/<token>/wishlist")
 def wishlist_add(token):
     me = participant_or_404(token)
@@ -998,19 +1034,32 @@ def wishlist_add(token):
     if raw_url and not safe_url:
         flash("Link shop phải bắt đầu bằng http:// hoặc https://.", "error")
         return redirect(url_for("participant", token=token))
+    try:
+        image_path = save_wishlist_image(request.files.get("image"))
+    except DrawError as exc:
+        flash(str(exc), "error")
+        return redirect(url_for("participant", token=token))
     db().execute(
-        "INSERT INTO wishlist_items(participant_id, title, url, note, created_at) VALUES (?,?,?,?,?)",
+        "INSERT INTO wishlist_items(participant_id, title, url, note, image_path, created_at) VALUES (?,?,?,?,?,?)",
         (me["id"], title, safe_url,
-         (request.form.get("note") or "").strip(), now_iso()))
+         (request.form.get("note") or "").strip(), image_path, now_iso()))
     db().commit()
+    flash("Đã thêm món vào wishlist.", "ok")
     return redirect(url_for("participant", token=token))
 
 
 @app.post("/p/<token>/wishlist/<int:item_id>/delete")
 def wishlist_delete(token, item_id):
     me = participant_or_404(token)
+    row = db().execute("SELECT image_path FROM wishlist_items WHERE id=? AND participant_id=?",
+                       (item_id, me["id"])).fetchone()
     db().execute("DELETE FROM wishlist_items WHERE id=? AND participant_id=?", (item_id, me["id"]))
     db().commit()
+    if row and row["image_path"]:
+        try:
+            os.remove(os.path.join(UPLOAD_DIR, row["image_path"]))
+        except OSError:
+            pass
     return redirect(url_for("participant", token=token))
 
 
@@ -1117,6 +1166,12 @@ def settings_test_smtp():
 @app.get("/health")
 def health():
     return jsonify({"ok": True, "app": APP_TITLE, "db": os.path.basename(DB_PATH)})
+
+
+@app.errorhandler(413)
+def too_large(_e):
+    flash("Ảnh quá lớn (tối đa 6MB). Chọn ảnh nhẹ hơn nhé.", "error")
+    return redirect(request.referrer or url_for("index"))
 
 
 @app.errorhandler(404)

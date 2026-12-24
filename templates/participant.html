@@ -50,6 +50,9 @@
               {{ '✓' if item.claimed_by else '' }}
             </button>
           </form>
+          {% if item.image_path %}
+            <img src="{{ url_for('uploaded_file', filename=item.image_path) }}" alt="{{ item.title }}" class="wish-thumb" data-zoom>
+          {% endif %}
           <div class="wishlist-main">
             <div class="wishlist-title">
               {{ item.title }}
@@ -88,6 +91,9 @@
     <ul class="wishlist">
       {% for item in my_items %}
         <li>
+          {% if item.image_path %}
+            <img src="{{ url_for('uploaded_file', filename=item.image_path) }}" alt="{{ item.title }}" class="wish-thumb" data-zoom>
+          {% endif %}
           <div class="wishlist-main">
             <div class="wishlist-title">
               {{ item.title }}
@@ -104,12 +110,24 @@
     </ul>
   {% endif %}
 
-  <form method="post" action="{{ url_for('wishlist_add', token=me.token) }}" class="stack-form" style="margin-top:16px;">
+  <form method="post" action="{{ url_for('wishlist_add', token=me.token) }}" enctype="multipart/form-data" class="stack-form" style="margin-top:16px;">
     <div class="row-2">
       <label class="field"><span>Món quà *</span><input name="title" required placeholder="VD: Sách, khăn len, nến thơm..."></label>
       <label class="field"><span>Link shop (tuỳ chọn)</span><input name="url" placeholder="https://..."></label>
     </div>
     <label class="field"><span>Ghi chú món này</span><input name="note" placeholder="Size L, màu xanh rêu..."></label>
+    <div class="field">
+      <span>Ảnh món quà (tuỳ chọn — chụp màn hình hoặc chọn từ thư viện)</span>
+      <label class="upload-box" id="uploadBox">
+        <input type="file" name="image" id="wishImageInput" accept="image/*">
+        <img id="wishPreviewImg" class="upload-preview hidden" alt="Xem trước ảnh">
+        <div class="upload-copy" id="uploadCopy">
+          <span class="upload-icon">📷</span>
+          <b>Chạm để chọn ảnh</b>
+          <small>JPG, PNG, WEBP · tối đa 6MB</small>
+        </div>
+      </label>
+    </div>
     <button class="btn btn-primary">+ Thêm vào wishlist</button>
   </form>
 

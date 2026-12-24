@@ -164,6 +164,36 @@
     });
   });
 
+  /* ---------------------------------------------- wishlist image preview + zoom */
+  const imgInput = document.getElementById('wishImageInput');
+  const imgPrev = document.getElementById('wishPreviewImg');
+  const uploadCopy = document.getElementById('uploadCopy');
+  if (imgInput && imgPrev) {
+    imgInput.addEventListener('change', () => {
+      const file = imgInput.files && imgInput.files[0];
+      if (!file) return;
+      const url = URL.createObjectURL(file);
+      imgPrev.src = url;
+      imgPrev.classList.remove('hidden');
+      if (uploadCopy) {
+        uploadCopy.innerHTML = '<b>Đã chọn: ' + file.name.replace(/[<>&]/g, '') + '</b><small>Chạm lại để đổi ảnh khác</small>';
+      }
+    });
+  }
+
+  document.querySelectorAll('[data-zoom]').forEach(img => {
+    img.addEventListener('click', () => {
+      const lb = document.createElement('div');
+      lb.className = 'lightbox';
+      const big = document.createElement('img');
+      big.src = img.src;
+      big.alt = img.alt || '';
+      lb.appendChild(big);
+      lb.addEventListener('click', () => lb.remove());
+      document.body.appendChild(lb);
+    });
+  });
+
   /* ---------------------------------------------------------------- toasts */
   document.querySelectorAll('.toast').forEach(t => {
     setTimeout(() => {

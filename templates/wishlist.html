@@ -17,6 +17,9 @@
     <ul class="wishlist readonly">
       {% for item in items %}
         <li class="{{ 'claimed' if item.claimed_by else '' }}">
+          {% if item.image_path %}
+            <img src="{{ url_for('uploaded_file', filename=item.image_path) }}" alt="{{ item.title }}" class="wish-thumb" data-zoom>
+          {% endif %}
           <div class="wishlist-main">
             <div class="wishlist-title">
               {{ loop.index }}. {{ item.title }}
