@@ -433,11 +433,11 @@ def parse_sheet_csv(csv_text: str) -> list[tuple[str, str, str]]:
 
     for idx, row in enumerate(rows):
         norm = [c.strip().lower() for c in row]
-        n_i = next((i for i, c in enumerate(norm) if "tên" in c or c in ("name", "full name", "họ tên", "họ và tên")), None)
-        e_i = next((i for i, c in enumerate(norm) if "email" in c or "gmail" in c or "mail" in c), None)
+        n_i = next((i for i, c in enumerate(norm) if len(c) <= 35 and ("tên" in c or c in ("name", "full name", "họ tên", "họ và tên"))), None)
+        e_i = next((i for i, c in enumerate(norm) if i != n_i and len(c) <= 35 and ("email" in c or "gmail" in c or "mail" in c)), None)
         if n_i is not None and e_i is not None:
             name_idx, email_idx = n_i, e_i
-            note_idx = next((i for i, c in enumerate(norm) if "ghi chú" in c or "note" in c or "wishlist" in c), None)
+            note_idx = next((i for i, c in enumerate(norm) if i not in (n_i, e_i) and len(c) <= 35 and ("ghi chú" in c or "note" in c or "wishlist" in c)), None)
             start_row = idx + 1
             break
 
