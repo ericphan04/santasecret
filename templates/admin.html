@@ -84,7 +84,7 @@
   <button class="tab active" data-tab="people">Người chơi</button>
   <button class="tab" data-tab="rules">Loại trừ</button>
   <button class="tab" data-tab="setup">Cấu hình</button>
-  {% if party.drawn %}<button class="tab" data-tab="result">🎁 Số bí ẩn ({{ stats.coded }}/{{ stats.total }})</button>{% endif %}
+  {% if party.drawn %}<button class="tab" data-tab="result">🎁 Số bí ẩn ({{ stats.ready }}/{{ stats.total }} đã gói)</button>{% endif %}
 </div>
 
 <!-- PEOPLE -->
@@ -233,16 +233,23 @@
       🔒 <b>Chế độ giữ bí mật cho Host:</b> Bảng này <b>KHÔNG hiển thị tên người tặng</b> để chính Host cũng không bị spoil ai tặng quà cho mình. Chỉ hiển thị <b>Số bí ẩn → Người nhận</b> để đối chiếu gói quà khi tổ chức tiệc.
     </div>
 
-    <h3>Bảng đối chiếu Số bí ẩn ({{ stats.coded }}/{{ stats.total }} gói đã điền số)</h3>
+    <h3>Bảng đọc tên & đối chiếu Số bí ẩn ({{ stats.ready }}/{{ stats.total }} gói đã xong)</h3>
     {% if mystery_codes %}
     <div class="table-scroll">
     <table class="table">
-      <thead><tr><th>Số bí ẩn</th><th>Người nhận quà</th><th>Email người nhận</th></tr></thead>
+      <thead><tr><th>Số bí ẩn</th><th>Người nhận quà (Host đọc tên)</th><th>Trạng thái gói</th><th>Email người nhận</th></tr></thead>
       <tbody>
       {% for m in mystery_codes %}
         <tr>
           <td><span class="tag tag-gold" style="font-size:14px;">#{{ m.gift_code }}</span></td>
           <td><b>{{ m.receiver_name }}</b></td>
+          <td>
+            {% if m.gift_ready %}
+              <span class="tag tag-green">✓ Đã gói xong</span>
+            {% else %}
+              <span class="tag tag-muted">⏳ Đang chuẩn bị</span>
+            {% endif %}
+          </td>
           <td class="muted">{{ m.receiver_email or '—' }}</td>
         </tr>
       {% endfor %}
@@ -265,12 +272,12 @@
   </div>
 
   <div class="panel">
-    <h3>Tiến độ gói quà (ẩn ghép cặp)</h3>
-    <p class="hint" style="margin-top:0;">Kiểm tra xem ai đã gói quà và điền số bí ẩn chưa — không tiết lộ họ tặng cho ai.</p>
+    <h3>Tiến độ gói quà từng người (ẩn ghép cặp)</h3>
+    <p class="hint" style="margin-top:0;">Kiểm tra ai đã xác nhận gói quà xong — không tiết lộ họ tặng cho ai.</p>
     <div class="chips">
       {% for p in participants %}
-        <span class="chip {{ 'chip-host' if p.gift_code else '' }}">
-          {{ '✓' if p.gift_code else '⏳' }} {{ p.name }}
+        <span class="chip {{ 'chip-host' if p.gift_ready else '' }}">
+          {{ '✓' if p.gift_ready else '⏳' }} {{ p.name }}
         </span>
       {% endfor %}
     </div>

@@ -79,6 +79,7 @@ CREATE TABLE IF NOT EXISTS participants (
     is_organizer    INTEGER NOT NULL DEFAULT 0,
     receiver_id     INTEGER REFERENCES participants(id) ON DELETE SET NULL,
     gift_code       TEXT NOT NULL DEFAULT '',
+    gift_ready      INTEGER NOT NULL DEFAULT 0,
     wishlist_note   TEXT NOT NULL DEFAULT '',
     created_at      TEXT NOT NULL
 );
@@ -119,7 +120,7 @@ DEFAULT_SETTINGS = {
     "smtp_password": "",
     "smtp_from_name": "SantaDraw",
     "smtp_from_email": "",
-    "email_subject": "🎁 {{ party_name }} — Bạn là Secret Santa của {{ receiver_name }}!",
+    "email_subject": "🎁 {{ party_name }} — Bạn chuẩn bị quà cho {{ receiver_name }}!",
     "email_body": """<!doctype html>
 <html lang="vi"><body style="margin:0;padding:0;background:#FBF3E4;font-family:'Segoe UI',Roboto,Helvetica,Arial,sans-serif;color:#143326;">
   <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background:#FBF3E4;padding:24px 12px;">
@@ -130,23 +131,20 @@ DEFAULT_SETTINGS = {
           <h1 style="margin:8px 0 0 0;font-size:24px;line-height:1.3;color:#FFFBF2;font-family:Georgia,'Times New Roman',serif;">Chào {{ giver_name }} 🎅</h1>
         </td></tr>
         <tr><td style="padding:24px 26px 8px 26px;color:#143326;font-size:15px;line-height:1.65;">
-          <p style="margin:0 0 14px 0;color:#4D6B5D;">Tên đã được bốc thăm kín! Năm nay bạn sẽ là Secret Santa chuẩn bị quà cho:</p>
+          <p style="margin:0 0 14px 0;color:#4D6B5D;">Tên đã được bốc thăm kín! Năm nay bạn sẽ chuẩn bị quà cho:</p>
           <div style="background:#0D4A34;border:2px solid #E8AD42;border-radius:16px;padding:20px;margin:0 0 20px 0;text-align:center;">
-            <div style="font-size:11px;letter-spacing:2px;text-transform:uppercase;color:#F7CE68;font-weight:700;">✨ Người nhận quà của bạn ✨</div>
+            <div style="font-size:11px;letter-spacing:2px;text-transform:uppercase;color:#F7CE68;font-weight:700;">🎭 MÃ SỐ BÍ ẨN CỦA QUÀ BẠN CHUẨN BỊ</div>
             <div style="font-size:28px;font-weight:800;color:#FFFBF2;margin:8px 0 10px 0;font-family:Georgia,'Times New Roman',serif;">{{ receiver_name }}</div>
             <div style="color:#FBF3E4;font-size:13px;opacity:0.9;">🎁 {{ budget_line }}</div>
             <div style="margin-top:3px;color:#FBF3E4;font-size:13px;opacity:0.9;">📅 {{ event_date_line }}</div>
           </div>
-          <p style="margin:0 0 14px 0;text-align:center;color:#4D6B5D;">Mở trang cá nhân của bạn để xem wishlist của <strong style="color:#0D4A34;">{{ receiver_name }}</strong>, đánh dấu món đã mua và thêm wishlist của riêng bạn:</p>
+          <p style="margin:0 0 14px 0;text-align:center;color:#4D6B5D;">Mở trang cá nhân để xem <b>wishlist (tối đa 3 món)</b> của <strong style="color:#0D4A34;">{{ receiver_name }}</strong>, chọn 1 món để chuẩn bị, gói quà và <b>ghi đúng số {{ gift_code }} lên hộp quà</b> nhé!</p>
           <p style="margin:0 0 18px 0;text-align:center;">
-            <a href="{{ personal_url }}" style="display:inline-block;background:#C81E2B;color:#FFFBF2;text-decoration:none;font-weight:700;font-size:15px;padding:13px 26px;border-radius:12px;">🎁 Mở trang cá nhân của bạn</a>
-          </p>
-          <p style="margin:0 0 18px 0;text-align:center;font-size:13px;color:#527062;">
-            Hoặc mở nhanh wishlist của {{ receiver_name }}: <a href="{{ wishlist_url }}" style="color:#C81E2B;font-weight:600;">Xem wishlist ↗</a>
+            <a href="{{ personal_url }}" style="display:inline-block;background:#C81E2B;color:#FFFBF2;text-decoration:none;font-weight:700;font-size:15px;padding:13px 26px;border-radius:12px;">🎁 Xem wishlist & xác nhận gói quà</a>
           </p>
         </td></tr>
         <tr><td style="padding:16px 26px 22px 26px;background:#F4E6CE;color:#527062;font-size:12.5px;line-height:1.6;text-align:center;border-top:1px solid #E5D6BC;">
-          <p style="margin:0;">🔒 Giữ bí mật nhé — đừng để <strong>{{ receiver_name }}</strong> biết! Host: {{ organizer_name }}.</p>
+          <p style="margin:0;">🔒 Giữ bí mật số <strong>{{ gift_code }}</strong> — chỉ ghi số lên hộp quà, KHÔNG ghi tên! Host: {{ organizer_name }}.</p>
           <p style="margin:6px 0 0 0;opacity:0.8;">Gửi từ {{ app_title }} · {{ year }}</p>
         </td></tr>
       </table>
@@ -187,6 +185,8 @@ def init_db() -> None:
         conn.execute("ALTER TABLE participants ADD COLUMN gender TEXT NOT NULL DEFAULT ''")
     if "gift_code" not in pcols:
         conn.execute("ALTER TABLE participants ADD COLUMN gift_code TEXT NOT NULL DEFAULT ''")
+    if "gift_ready" not in pcols:
+        conn.execute("ALTER TABLE participants ADD COLUMN gift_ready INTEGER NOT NULL DEFAULT 0")
     wcols = {r[1] for r in conn.execute("PRAGMA table_info(wishlist_items)").fetchall()}
     if "image_path" not in wcols:
         conn.execute("ALTER TABLE wishlist_items ADD COLUMN image_path TEXT NOT NULL DEFAULT ''")
@@ -289,9 +289,9 @@ def first_participant(party_id: int):
 
 
 def mystery_codes_of(party_id: int):
-    """Chỉ trả về Số bí ẩn -> Người nhận (KHÔNG trả tên người tặng để giữ bí mật cho host)."""
+    """Chỉ trả về Số bí ẩn -> Người nhận + trạng thái gói quà (KHÔNG trả tên người tặng)."""
     return db().execute(
-        "SELECT g.gift_code AS gift_code, r.name AS receiver_name, r.email AS receiver_email "
+        "SELECT g.gift_code AS gift_code, g.gift_ready AS gift_ready, r.name AS receiver_name, r.email AS receiver_email "
         "FROM participants g JOIN participants r ON r.id = g.receiver_id "
         "WHERE g.party_id=? AND g.gift_code != '' "
         "ORDER BY CAST(g.gift_code AS INTEGER), g.gift_code",
@@ -306,9 +306,10 @@ def party_stats(party) -> dict:
     with_email = len(people) - len(missing)
     done = sum(1 for p in people if p["receiver_id"])
     coded = sum(1 for p in people if (p["gift_code"] or "").strip())
+    ready = sum(1 for p in people if p["gift_ready"])
     excl = db().execute("SELECT COUNT(*) c FROM exclusions WHERE party_id=?", (pid,)).fetchone()["c"]
     return {"total": len(people), "with_email": with_email, "assigned": done,
-            "coded": coded, "uncoded": len(people) - coded,
+            "coded": coded, "uncoded": len(people) - coded, "ready": ready,
             "exclusions": excl, "no_email": len(missing), "missing_names": missing,
             "with_wishlist": len(people) - len(no_wish), "no_wishlist": len(no_wish),
             "no_wishlist_names": no_wish}
@@ -377,11 +378,14 @@ def run_draw(party) -> dict:
         raise DrawError(f"Chưa đủ email để chia tên — còn thiếu {len(missing)} người: {preview}.")
     ids = [r["id"] for r in rows]
     pairs = [(e["a_id"], e["b_id"]) for e in exclusions_of(party["id"])]
-    assignment = build_assignment(ids, pairs, random.SystemRandom())
+    rng = random.SystemRandom()
+    assignment = build_assignment(ids, pairs, rng)
+    pool = [f"{n:02d}" for n in range(10, 100)] if len(ids) <= 90 else [str(n) for n in range(100, 100 + len(ids) * 2)]
+    codes = rng.sample(pool, len(ids))
     conn = db()
-    conn.execute("UPDATE participants SET receiver_id=NULL, gift_code='' WHERE party_id=?", (party["id"],))
-    for giver, receiver in assignment.items():
-        conn.execute("UPDATE participants SET receiver_id=? WHERE id=?", (receiver, giver))
+    conn.execute("UPDATE participants SET receiver_id=NULL, gift_code='', gift_ready=0 WHERE party_id=?", (party["id"],))
+    for (giver, receiver), code in zip(assignment.items(), codes):
+        conn.execute("UPDATE participants SET receiver_id=?, gift_code=? WHERE id=?", (receiver, code, giver))
     conn.execute("UPDATE parties SET drawn=1, drawn_at=?, game_started=0, started_at=NULL WHERE id=?",
                  (now_iso(), party["id"]))
     conn.commit()
@@ -392,7 +396,8 @@ def run_draw(party) -> dict:
 
 PLACEHOLDER_DOC = [
     ("{{ giver_name }}", "Tên người nhận mail (người đi tặng quà)"),
-    ("{{ receiver_name }}", "Tên người mà họ phải tặng quà"),
+    ("{{ receiver_name }}", "Người bí ẩn kèm mã số (vd: Người bí ẩn #47 (Nữ))"),
+    ("{{ gift_code }}", "Số bí ẩn ghi lên hộp quà (vd: #47)"),
     ("{{ party_name }}", "Tên party"),
     ("{{ organizer_name }}", "Tên người tổ chức"),
     ("{{ budget_line }}", "Câu ngân sách bắt buộc, vd: Ngân sách bắt buộc: Dưới 200k VNĐ"),
@@ -421,15 +426,13 @@ def email_context(party, giver, receiver, base_url: str) -> dict:
             event_date_line = f"Ngày trao quà: {date_raw}"
     else:
         event_date_line = "Ngày trao quà: chưa chốt"
+    code_str = f"#{giver['gift_code']}" if (giver and giver["gift_code"]) else "#47"
     if receiver:
-        if party["game_started"]:
-            rec_display = receiver["name"]
-            wish_link = f"{base_url}/wish/{receiver['wishlist_slug']}"
-        else:
-            rec_display = f"Người bí ẩn ({receiver['gender']})" if receiver["gender"] else "Người bí ẩn"
-            wish_link = f"{base_url}/p/{giver['token']}#receiver-wishlist"
+        gender_part = f" ({receiver['gender']})" if receiver["gender"] else ""
+        rec_display = f"Người bí ẩn {code_str}{gender_part}"
+        wish_link = f"{base_url}/p/{giver['token']}#receiver-wishlist"
     else:
-        rec_display = "Người bí ẩn"
+        rec_display = f"Người bí ẩn {code_str}"
         wish_link = base_url
 
     return {
@@ -438,6 +441,7 @@ def email_context(party, giver, receiver, base_url: str) -> dict:
         "organizer_name": org["name"] if org else "—",
         "giver_name": giver["name"],
         "receiver_name": rec_display,
+        "gift_code": code_str,
         "budget_line": budget_line,
         "event_date_line": event_date_line,
         "wishlist_url": wish_link,
@@ -455,7 +459,7 @@ def render_template_string_safe(text: str, ctx: dict) -> str:
 
 
 def invalidate_draw(party_id: int) -> None:
-    db().execute("UPDATE participants SET receiver_id=NULL, gift_code='' WHERE party_id=?", (party_id,))
+    db().execute("UPDATE participants SET receiver_id=NULL, gift_code='', gift_ready=0 WHERE party_id=?", (party_id,))
     db().execute("UPDATE parties SET drawn=0, drawn_at=NULL, game_started=0, started_at=NULL WHERE id=?", (party_id,))
 
 
@@ -1000,7 +1004,7 @@ def start_game(token):
             <div style="font-size:11px;letter-spacing:2px;text-transform:uppercase;color:#F7CE68;font-weight:700;">SỐ BÍ ẨN CỦA BẠN</div>
             <div style="font-size:42px;font-weight:800;color:#FFFBF2;line-height:1.15;margin-top:4px;font-family:Georgia,serif;">#{code}</div>
           </div>
-          <p style="margin:0 0 18px 0;">Hãy tìm gói quà có ghi số <strong style="color:#0D4A34;">#{code}</strong> nhé! Đoán xem ai là Secret Santa của bạn nào 🎅</p>
+          <p style="margin:0 0 18px 0;">Hãy giữ số <strong style="color:#0D4A34;">#{code}</strong> này đến buổi tiệc và <strong>chờ Host đọc tên</strong> nhé! 🎅</p>
           <p style="margin:0;">
             <a href="{personal_url}" style="display:inline-block;background:#0D4A34;color:#FFFBF2;text-decoration:none;font-weight:700;font-size:14px;padding:11px 22px;border-radius:11px;">Mở trang cá nhân</a>
           </p>
@@ -1233,6 +1237,22 @@ def save_gender(token):
     db().execute("UPDATE participants SET gender=? WHERE id=?", (gender, me["id"]))
     db().commit()
     flash(f"Đã lưu giới tính: {gender}.", "ok")
+    return redirect(url_for("participant", token=token))
+
+
+@app.post("/p/<token>/gift-ready")
+def toggle_gift_ready(token):
+    me = participant_or_404(token)
+    party = db().execute("SELECT * FROM parties WHERE id=?", (me["party_id"],)).fetchone()
+    if not party["drawn"] or not me["receiver_id"]:
+        abort(403)
+    new_val = 0 if me["gift_ready"] else 1
+    db().execute("UPDATE participants SET gift_ready=? WHERE id=?", (new_val, me["id"]))
+    db().commit()
+    if new_val:
+        flash(f"Đã xác nhận gói quà xong! Nhớ ghi số #{me['gift_code']} lên hộp quà nhé.", "ok")
+    else:
+        flash("Đã chuyển trạng thái gói quà về đang chuẩn bị.", "warn")
     return redirect(url_for("participant", token=token))
 
 

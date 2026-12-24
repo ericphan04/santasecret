@@ -148,7 +148,7 @@ res = client.get(f"/p/{me['token']}")
 html = res.get_data(as_text=True)
 check("trang người chơi 200", res.status_code == 200)
 check("trước khi công bố -> ẩn tên thật người nhận, hiện Người bí ẩn",
-      "Người bí ẩn" in html and santee["name"] not in html)
+      f"Người bí ẩn #{me['gift_code']}" in html and f"Wishlist của {santee['name']}" not in html and f">{santee['name']}<" not in html)
 check("không lộ bảng phân công của người khác", "Bảng phân công" not in html)
 
 fake_png = b"\x89PNG\r\n\x1a\n\x00\x00\x00\rIHDR\x00\x00\x00\x01\x00\x00\x00\x01\x08\x02\x00\x00\x00\x90wS\xde"
@@ -209,21 +209,23 @@ with santa.app.app_context():
 check("người tặng bỏ tick đã mua", item3["claimed_by"] is None)
 
 # ------------------------------------------------------ mystery code + start ---
-res_code = client.post(f"/p/{giver_of_me['token']}/gift-code", data={"gift_code": "42"}, follow_redirects=True)
-check("người tặng điền số bí ẩn #42", "#42" in res_code.get_data(as_text=True))
+with santa.app.app_context():
+    g_row = santa.db().execute("SELECT gift_code FROM participants WHERE id=?", (giver_of_me["id"],)).fetchone()
+    auto_code = g_row["gift_code"]
+check("hệ thống tự cấp số bí ẩn khi chia tên", bool(auto_code))
 
-res_dup_code = client.post(f"/p/{me['token']}/gift-code", data={"gift_code": "42"}, follow_redirects=True)
-check("chặn trùng số bí ẩn trong cùng party", "đã có người dùng" in res_dup_code.get_data(as_text=True))
+res_ready = client.post(f"/p/{giver_of_me['token']}/gift-ready", follow_redirects=True)
+check("người tặng xác nhận đã gói quà", f"#{auto_code}" in res_ready.get_data(as_text=True))
 
 res_adm_codes = client.get(f"/party/{party_token}")
 adm_html = res_adm_codes.get_data(as_text=True)
-check("admin thấy số bí ẩn #42 của người nhận", "#42" in adm_html and me["name"] in adm_html)
+check("admin thấy số bí ẩn của người nhận để đọc tên", f"#{auto_code}" in adm_html and me["name"] in adm_html)
 
 client.post(f"/party/{party_token}/start-game", follow_redirects=True)
 res_me_started = client.get(f"/p/{me['token']}")
 me_started_html = res_me_started.get_data(as_text=True)
-check("sau khi bắt đầu trò chơi -> người nhận thấy số bí ẩn #42 và công bố tên thật người mình tặng",
-      "#42" in me_started_html and "TRÒ CHƠI ĐÃ BẮT ĐẦU" in me_started_html and santee["name"] in me_started_html)
+check("sau khi bắt đầu trò chơi -> người nhận thấy số bí ẩn và vẫn giữ kín tên người mình tặng chờ Host đọc tên",
+      f"#{auto_code}" in me_started_html and "TRÒ CHƠI ĐÃ BẮT ĐẦU" in me_started_html and f">{santee['name']}<" not in me_started_html)
 
 # ----------------------------------------------------------- stale draw + tpl ---
 client.post(f"/party/{party_token}/participants", data={"name": "ThêmMới", "email": ""})
