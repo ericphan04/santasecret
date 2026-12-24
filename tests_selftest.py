@@ -93,8 +93,15 @@ res = client.post(f"/party/{party_token}/exclusions", data={"a": ids["Linh"], "b
                   follow_redirects=True)
 check("thêm cặp loại trừ", "Đã loại trừ" in res.get_data(as_text=True))
 
+res_no_email = client.post(f"/party/{party_token}/draw", follow_redirects=True)
+check("chặn chia tên khi còn người thiếu email", "Chưa đủ email" in res_no_email.get_data(as_text=True))
+
+res_upd = client.post(f"/party/{party_token}/participants/{ids['Trang']}/email",
+                      data={"email": "trang@test.local"}, follow_redirects=True)
+check("cập nhật email trực tiếp cho người thiếu mail", "Đã cập nhật email" in res_upd.get_data(as_text=True))
+
 res = client.post(f"/party/{party_token}/draw", follow_redirects=True)
-check("chia tên thành công", "Đã chia tên xong" in res.get_data(as_text=True))
+check("chia tên thành công khi đã đủ email", "Đã chia tên xong" in res.get_data(as_text=True))
 
 with santa.app.app_context():
     party = santa.party_by_token(party_token)

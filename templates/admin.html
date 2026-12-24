@@ -31,11 +31,22 @@
       </form>
     {% else %}
       <form method="post" action="{{ url_for('do_draw', token=party.token) }}">
-        <button class="btn btn-primary btn-lg">Chia tên ✦</button>
+        <button class="btn btn-primary btn-lg" {{ 'disabled' if stats.no_email > 0 }}
+                title="{{ 'Cần điền đủ email cho tất cả người chơi trước khi chia tên' if stats.no_email > 0 else 'Bắt đầu chia tên' }}">
+          {{ 'Thiếu ' ~ stats.no_email ~ ' email' if stats.no_email > 0 else 'Chia tên ✦' }}
+        </button>
       </form>
     {% endif %}
   </div>
 </div>
+
+{% if stats.no_email > 0 and not party.drawn %}
+<div class="banner banner-warn">
+  <b>Chưa đủ email để chia tên (còn thiếu {{ stats.no_email }} người):</b>
+  {{ stats.missing_names[:6]|join(', ') }}{% if stats.missing_names|length > 6 %}…{% endif %}.
+  Điền trực tiếp ở bảng bên dưới hoặc bấm <b>Đồng bộ ngay 🔄</b> sau khi mọi người cập nhật trên Google Sheet.
+</div>
+{% endif %}
 
 {% if not smtp_ok[0] %}
 <div class="banner banner-warn">
@@ -65,7 +76,16 @@
             <b>{{ p.name }}</b>
             {% if p.is_organizer %}<span class="tag tag-gold">host</span>{% endif %}
           </td>
-          <td class="muted">{{ p.email or '—' }}</td>
+          <td class="muted">
+            {% if p.email %}
+              {{ p.email }}
+            {% else %}
+              <form method="post" action="{{ url_for('update_participant_email', token=party.token, pid=p.id) }}" class="inline-form" style="margin:0;gap:6px;">
+                <input type="email" name="email" placeholder="Nhập email..." required style="min-height:34px;padding:5px 10px;font-size:13.5px;min-width:170px;">
+                <button class="btn btn-ghost btn-sm" style="min-height:34px;">Lưu</button>
+              </form>
+            {% endif %}
+          </td>
           <td><a href="{{ url_for('participant', token=p.token) }}" class="mini-link">mở ↗</a></td>
           <td class="right">
             <form method="post" action="{{ url_for('delete_participant', token=party.token, pid=p.id) }}"

@@ -275,11 +275,12 @@ def first_participant(party_id: int):
 def party_stats(party) -> dict:
     pid = party["id"]
     people = participants_of(pid)
-    with_email = sum(1 for p in people if p["email"])
+    missing = [p["name"] for p in people if not is_email(p["email"])]
+    with_email = len(people) - len(missing)
     done = sum(1 for p in people if p["receiver_id"])
     excl = db().execute("SELECT COUNT(*) c FROM exclusions WHERE party_id=?", (pid,)).fetchone()["c"]
     return {"total": len(people), "with_email": with_email, "assigned": done,
-            "exclusions": excl, "no_email": len(people) - with_email}
+            "exclusions": excl, "no_email": len(missing), "missing_names": missing}
 
 
 # ------------------------------------------------------------ draw engine ---
@@ -339,6 +340,10 @@ def build_assignment(ids, forbidden_pairs, rng=None):
 
 def run_draw(party) -> dict:
     rows = participants_of(party["id"])
+    missing = [r["name"] for r in rows if not is_email(r["email"])]
+    if missing:
+        preview = ", ".join(missing[:5]) + ("…" if len(missing) > 5 else "")
+        raise DrawError(f"Chưa đủ email để chia tên — còn thiếu {len(missing)} người: {preview}.")
     ids = [r["id"] for r in rows]
     pairs = [(e["a_id"], e["b_id"]) for e in exclusions_of(party["id"])]
     assignment = build_assignment(ids, pairs, random.SystemRandom())
@@ -726,6 +731,22 @@ def add_participant(token):
     else:
         flash(f"Đã thêm {nm}.", "ok")
     db().commit()
+    return redirect(url_for("admin", token=token))
+
+
+@app.post("/party/<token>/participants/<int:pid>/email")
+def update_participant_email(token, pid):
+    party = party_or_404(token)
+    row = db().execute("SELECT * FROM participants WHERE id=? AND party_id=?", (pid, party["id"])).fetchone()
+    if row is None:
+        abort(404)
+    em = clean_email(request.form.get("email"))
+    if not is_email(em):
+        flash(f"Email cho {row['name']} không hợp lệ.", "error")
+        return redirect(url_for("admin", token=token))
+    db().execute("UPDATE participants SET email=? WHERE id=?", (em, pid))
+    db().commit()
+    flash(f"Đã cập nhật email cho {row['name']}.", "ok")
     return redirect(url_for("admin", token=token))
 
 
