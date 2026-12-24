@@ -32,7 +32,7 @@
   </div>
 </section>
 
-<section class="panel" id="receiver-wishlist">
+<section class="panel hidden" id="receiver-wishlist">
   <div class="sec-head">
     <span class="sec-num">1</span>
     <h3>Wishlist của {{ receiver.name }}</h3>
@@ -51,7 +51,7 @@
             </button>
           </form>
           {% if item.image_path %}
-            <img src="{{ url_for('uploaded_file', filename=item.image_path) }}" alt="{{ item.title }}" class="wish-thumb" data-zoom>
+            <img src="{{ url_for('uploaded_file', filename=item.image_path) }}" alt="{{ item.title }}" class="wish-thumb" width="60" height="60" style="width:60px;height:60px;object-fit:cover;" data-zoom>
           {% endif %}
           <div class="wishlist-main">
             <div class="wishlist-title">
@@ -92,7 +92,7 @@
       {% for item in my_items %}
         <li>
           {% if item.image_path %}
-            <img src="{{ url_for('uploaded_file', filename=item.image_path) }}" alt="{{ item.title }}" class="wish-thumb" data-zoom>
+            <img src="{{ url_for('uploaded_file', filename=item.image_path) }}" alt="{{ item.title }}" class="wish-thumb" width="60" height="60" style="width:60px;height:60px;object-fit:cover;" data-zoom>
           {% endif %}
           <div class="wishlist-main">
             <div class="wishlist-title">

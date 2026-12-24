@@ -109,17 +109,20 @@
   /* --------------------------------------------- interactive gift box reveal */
   const giftBox = document.getElementById('giftRevealBtn');
   const assignCard = document.getElementById('assignRevealed');
+  const receiverWishlist = document.getElementById('receiver-wishlist');
   const hideBtn = document.getElementById('hideAssignBtn');
   if (giftBox && assignCard) {
     const key = 'santa_open_' + (giftBox.dataset.token || '');
     const openGift = (burst) => {
       giftBox.classList.add('hidden');
       assignCard.classList.remove('hidden');
+      if (receiverWishlist) receiverWishlist.classList.remove('hidden');
       try { sessionStorage.setItem(key, '1'); } catch (e) {}
       if (burst) window.santaBurst(assignCard);
     };
     const closeGift = () => {
       assignCard.classList.add('hidden');
+      if (receiverWishlist) receiverWishlist.classList.add('hidden');
       giftBox.classList.remove('hidden');
       try { sessionStorage.removeItem(key); } catch (e) {}
     };

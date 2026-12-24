@@ -612,9 +612,23 @@ def require_settings_unlocked() -> bool:
 
 # ------------------------------------------------------------------ routes ---
 
+def _asset_version() -> str:
+    mtimes = []
+    for rel in ("static/style.css", "static/app.js"):
+        p = os.path.join(BASE_DIR, rel)
+        if os.path.exists(p):
+            mtimes.append(int(os.path.getmtime(p)))
+    return str(max(mtimes) if mtimes else 1)
+
+
 @app.context_processor
 def inject_globals():
-    return {"app_title": APP_TITLE, "year": datetime.now().year, "settings_unlocked": require_settings_unlocked()}
+    return {
+        "app_title": APP_TITLE,
+        "year": datetime.now().year,
+        "settings_unlocked": require_settings_unlocked(),
+        "asset_v": _asset_version(),
+    }
 
 
 @app.get("/")
