@@ -62,6 +62,8 @@ CREATE TABLE IF NOT EXISTS parties (
     join_open       INTEGER NOT NULL DEFAULT 0,
     drawn           INTEGER NOT NULL DEFAULT 0,
     drawn_at        TEXT,
+    game_started    INTEGER NOT NULL DEFAULT 0,
+    started_at      TEXT,
     sheet_url       TEXT NOT NULL DEFAULT '',
     created_at      TEXT NOT NULL
 );
@@ -71,10 +73,12 @@ CREATE TABLE IF NOT EXISTS participants (
     party_id        INTEGER NOT NULL REFERENCES parties(id) ON DELETE CASCADE,
     name            TEXT NOT NULL,
     email           TEXT NOT NULL DEFAULT '',
+    gender          TEXT NOT NULL DEFAULT '',
     token           TEXT NOT NULL UNIQUE,
     wishlist_slug   TEXT NOT NULL UNIQUE,
     is_organizer    INTEGER NOT NULL DEFAULT 0,
     receiver_id     INTEGER REFERENCES participants(id) ON DELETE SET NULL,
+    gift_code       TEXT NOT NULL DEFAULT '',
     wishlist_note   TEXT NOT NULL DEFAULT '',
     created_at      TEXT NOT NULL
 );
@@ -174,6 +178,15 @@ def init_db() -> None:
     cols = {r[1] for r in conn.execute("PRAGMA table_info(parties)").fetchall()}
     if "sheet_url" not in cols:
         conn.execute("ALTER TABLE parties ADD COLUMN sheet_url TEXT NOT NULL DEFAULT ''")
+    if "game_started" not in cols:
+        conn.execute("ALTER TABLE parties ADD COLUMN game_started INTEGER NOT NULL DEFAULT 0")
+    if "started_at" not in cols:
+        conn.execute("ALTER TABLE parties ADD COLUMN started_at TEXT")
+    pcols = {r[1] for r in conn.execute("PRAGMA table_info(participants)").fetchall()}
+    if "gender" not in pcols:
+        conn.execute("ALTER TABLE participants ADD COLUMN gender TEXT NOT NULL DEFAULT ''")
+    if "gift_code" not in pcols:
+        conn.execute("ALTER TABLE participants ADD COLUMN gift_code TEXT NOT NULL DEFAULT ''")
     wcols = {r[1] for r in conn.execute("PRAGMA table_info(wishlist_items)").fetchall()}
     if "image_path" not in wcols:
         conn.execute("ALTER TABLE wishlist_items ADD COLUMN image_path TEXT NOT NULL DEFAULT ''")
@@ -275,6 +288,16 @@ def first_participant(party_id: int):
         (party_id,)).fetchone()
 
 
+def mystery_codes_of(party_id: int):
+    """Chỉ trả về Số bí ẩn -> Người nhận (KHÔNG trả tên người tặng để giữ bí mật cho host)."""
+    return db().execute(
+        "SELECT g.gift_code AS gift_code, r.name AS receiver_name, r.email AS receiver_email "
+        "FROM participants g JOIN participants r ON r.id = g.receiver_id "
+        "WHERE g.party_id=? AND g.gift_code != '' "
+        "ORDER BY CAST(g.gift_code AS INTEGER), g.gift_code",
+        (party_id,)).fetchall()
+
+
 def party_stats(party) -> dict:
     pid = party["id"]
     people = participants_of(pid)
@@ -282,8 +305,10 @@ def party_stats(party) -> dict:
     no_wish = [p["name"] for p in people if p["wish_count"] == 0 and not (p["wishlist_note"] or "").strip()]
     with_email = len(people) - len(missing)
     done = sum(1 for p in people if p["receiver_id"])
+    coded = sum(1 for p in people if (p["gift_code"] or "").strip())
     excl = db().execute("SELECT COUNT(*) c FROM exclusions WHERE party_id=?", (pid,)).fetchone()["c"]
     return {"total": len(people), "with_email": with_email, "assigned": done,
+            "coded": coded, "uncoded": len(people) - coded,
             "exclusions": excl, "no_email": len(missing), "missing_names": missing,
             "with_wishlist": len(people) - len(no_wish), "no_wishlist": len(no_wish),
             "no_wishlist_names": no_wish}
@@ -354,10 +379,11 @@ def run_draw(party) -> dict:
     pairs = [(e["a_id"], e["b_id"]) for e in exclusions_of(party["id"])]
     assignment = build_assignment(ids, pairs, random.SystemRandom())
     conn = db()
-    conn.execute("UPDATE participants SET receiver_id=NULL WHERE party_id=?", (party["id"],))
+    conn.execute("UPDATE participants SET receiver_id=NULL, gift_code='' WHERE party_id=?", (party["id"],))
     for giver, receiver in assignment.items():
         conn.execute("UPDATE participants SET receiver_id=? WHERE id=?", (receiver, giver))
-    conn.execute("UPDATE parties SET drawn=1, drawn_at=? WHERE id=?", (now_iso(), party["id"]))
+    conn.execute("UPDATE parties SET drawn=1, drawn_at=?, game_started=0, started_at=NULL WHERE id=?",
+                 (now_iso(), party["id"]))
     conn.commit()
     return assignment
 
@@ -418,8 +444,8 @@ def render_template_string_safe(text: str, ctx: dict) -> str:
 
 
 def invalidate_draw(party_id: int) -> None:
-    db().execute("UPDATE participants SET receiver_id=NULL WHERE party_id=?", (party_id,))
-    db().execute("UPDATE parties SET drawn=0, drawn_at=NULL WHERE id=?", (party_id,))
+    db().execute("UPDATE participants SET receiver_id=NULL, gift_code='' WHERE party_id=?", (party_id,))
+    db().execute("UPDATE parties SET drawn=0, drawn_at=NULL, game_started=0, started_at=NULL WHERE id=?", (party_id,))
 
 
 def clean_url(value: str) -> str:
@@ -702,7 +728,7 @@ def admin(token):
         party=party,
         participants=rows,
         exclusions=exclusions_of(party["id"]),
-        assignments=assignments_of(party["id"]) if party["drawn"] else [],
+        mystery_codes=mystery_codes_of(party["id"]) if party["drawn"] else [],
         stats=party_stats(party),
         fresh=request.args.get("fresh"),
         smtp_ok=smtp_ready(),
@@ -919,6 +945,74 @@ def reset_draw(token):
     return redirect(url_for("admin", token=token))
 
 
+@app.post("/party/<token>/start-game")
+def start_game(token):
+    party = party_or_404(token)
+    if not party["drawn"]:
+        flash("Cần chia tên trước khi bắt đầu trò chơi.", "error")
+        return redirect(url_for("admin", token=token))
+    pairs = mystery_codes_of(party["id"])
+    if not pairs:
+        flash("Chưa có ai điền số bí ẩn cho gói quà.", "error")
+        return redirect(url_for("admin", token=token))
+    rows = participants_of(party["id"])
+    # Map receiver_id -> gift_code (từ người tặng)
+    code_for_receiver = {
+        r["receiver_id"]: r["gift_code"]
+        for r in rows
+        if r["receiver_id"] and (r["gift_code"] or "").strip()
+    }
+    db().execute("UPDATE parties SET game_started=1, started_at=? WHERE id=?", (now_iso(), party["id"]))
+    db().commit()
+
+    sent = failed = skipped = 0
+    errors = []
+    for rec in rows:
+        code = code_for_receiver.get(rec["id"], "")
+        if not code or not is_email(rec["email"]):
+            skipped += 1
+            continue
+        personal_url = f"{base_url()}/p/{rec['token']}"
+        subject = f"🎉 {party['name']} — Trò chơi bắt đầu! Số bí ẩn quà của bạn là #{code}"
+        html_body = f"""<!doctype html>
+<html lang="vi"><body style="margin:0;padding:0;background:#FBF3E4;font-family:'Segoe UI',Roboto,Helvetica,Arial,sans-serif;color:#143326;">
+  <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background:#FBF3E4;padding:24px 12px;">
+    <tr><td align="center">
+      <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="max-width:520px;background:#FFFBF2;border:2px solid #E5D6BC;border-radius:22px;overflow:hidden;">
+        <tr><td style="background:#0D4A34;border-bottom:3px solid #E8AD42;padding:24px 24px;text-align:center;">
+          <div style="font-size:12px;letter-spacing:2px;text-transform:uppercase;color:#F7CE68;font-weight:700;">🎄 {party['name']}</div>
+          <h1 style="margin:8px 0 0 0;font-size:24px;color:#FFFBF2;font-family:Georgia,serif;">Tiệc bắt đầu rồi, {rec['name']} ơi! 🎉</h1>
+        </td></tr>
+        <tr><td style="padding:24px;text-align:center;color:#4D6B5D;font-size:15px;line-height:1.65;">
+          <p style="margin:0 0 16px 0;">Món quà Secret Santa dành riêng cho bạn mang <strong>số bí ẩn</strong>:</p>
+          <div style="display:inline-block;background:#C81E2B;border:3px solid #E8AD42;border-radius:18px;padding:18px 36px;margin:0 0 20px 0;">
+            <div style="font-size:11px;letter-spacing:2px;text-transform:uppercase;color:#F7CE68;font-weight:700;">SỐ BÍ ẨN CỦA BẠN</div>
+            <div style="font-size:42px;font-weight:800;color:#FFFBF2;line-height:1.15;margin-top:4px;font-family:Georgia,serif;">#{code}</div>
+          </div>
+          <p style="margin:0 0 18px 0;">Hãy tìm gói quà có ghi số <strong style="color:#0D4A34;">#{code}</strong> nhé! Đoán xem ai là Secret Santa của bạn nào 🎅</p>
+          <p style="margin:0;">
+            <a href="{personal_url}" style="display:inline-block;background:#0D4A34;color:#FFFBF2;text-decoration:none;font-weight:700;font-size:14px;padding:11px 22px;border-radius:11px;">Mở trang cá nhân</a>
+          </p>
+        </td></tr>
+      </table>
+    </td></tr>
+  </table>
+</body></html>"""
+        ok, err = send_mail(rec["email"], subject, html_body)
+        if ok:
+            sent += 1
+        else:
+            failed += 1
+            errors.append(f"{rec['name']}: {err}")
+    msg = f"🎉 Trò chơi đã bắt đầu! Gửi số bí ẩn: {sent} thành công"
+    if failed:
+        msg += f", {failed} lỗi — " + " | ".join(errors[:2])
+    if skipped:
+        msg += f", {skipped} chưa có số"
+    flash(msg, "ok" if not failed else "warn")
+    return redirect(url_for("admin", token=token))
+
+
 def sample_pair(party_id: int):
     rows = participants_of(party_id)
     if not rows:
@@ -1102,12 +1196,55 @@ def participant(token):
             "SELECT * FROM wishlist_items WHERE participant_id=? ORDER BY id", (receiver["id"],)).fetchall()
     my_items = db().execute(
         "SELECT * FROM wishlist_items WHERE participant_id=? ORDER BY id", (me["id"],)).fetchall()
+    my_incoming_code = ""
+    if party["game_started"]:
+        row_in = db().execute(
+            "SELECT gift_code FROM participants WHERE party_id=? AND receiver_id=? AND gift_code != '' LIMIT 1",
+            (party["id"], me["id"])).fetchone()
+        if row_in:
+            my_incoming_code = row_in["gift_code"]
     return render_template(
         "participant.html",
         party=party, me=me, receiver=receiver,
         receiver_items=receiver_items, my_items=my_items,
+        my_incoming_code=my_incoming_code,
         base=base_url(),
     )
+
+
+@app.post("/p/<token>/gender")
+def save_gender(token):
+    me = participant_or_404(token)
+    gender = (request.form.get("gender") or "").strip()
+    if gender not in ("Nam", "Nữ", "Khác"):
+        flash("Chọn giới tính hợp lệ (Nam, Nữ hoặc Khác).", "error")
+        return redirect(url_for("participant", token=token))
+    db().execute("UPDATE participants SET gender=? WHERE id=?", (gender, me["id"]))
+    db().commit()
+    flash(f"Đã lưu giới tính: {gender}.", "ok")
+    return redirect(url_for("participant", token=token))
+
+
+@app.post("/p/<token>/gift-code")
+def save_gift_code(token):
+    me = participant_or_404(token)
+    party = db().execute("SELECT * FROM parties WHERE id=?", (me["party_id"],)).fetchone()
+    if not party["drawn"] or not me["receiver_id"]:
+        abort(403)
+    code = (request.form.get("gift_code") or "").strip().lstrip("#")
+    if not re.fullmatch(r"[0-9A-Za-z]{1,8}", code):
+        flash("Số bí ẩn chỉ gồm số hoặc chữ ngắn (tối đa 8 ký tự, VD: 07, 24, 88).", "error")
+        return redirect(url_for("participant", token=token))
+    dup = db().execute(
+        "SELECT 1 FROM participants WHERE party_id=? AND id != ? AND lower(gift_code)=lower(?)",
+        (party["id"], me["id"], code)).fetchone()
+    if dup:
+        flash(f"Số bí ẩn #{code} đã có người dùng rồi — hãy chọn một số khác nhé!", "error")
+        return redirect(url_for("participant", token=token))
+    db().execute("UPDATE participants SET gift_code=? WHERE id=?", (code, me["id"]))
+    db().commit()
+    flash(f"Đã lưu số bí ẩn #{code} cho gói quà! Nhớ ghi #{code} lên hộp quà nhé.", "ok")
+    return redirect(url_for("participant", token=token))
 
 
 @app.get("/uploads/<path:filename>")
@@ -1118,26 +1255,41 @@ def uploaded_file(filename):
 @app.post("/p/<token>/wishlist")
 def wishlist_add(token):
     me = participant_or_404(token)
+    gender = (request.form.get("gender") or me["gender"] or "").strip()
+    if gender not in ("Nam", "Nữ", "Khác"):
+        flash("Vui lòng chọn giới tính của bạn trước khi thêm wishlist.", "error")
+        return redirect(url_for("participant", token=token))
+    if gender != me["gender"]:
+        db().execute("UPDATE participants SET gender=? WHERE id=?", (gender, me["id"]))
+    cur_count = db().execute(
+        "SELECT COUNT(*) c FROM wishlist_items WHERE participant_id=?", (me["id"],)).fetchone()["c"]
+    if cur_count >= 3:
+        flash("Wishlist chỉ được tối đa 3 món để đối phương chọn 1 món chuẩn bị.", "warn")
+        db().commit()
+        return redirect(url_for("participant", token=token))
     title = (request.form.get("title") or "").strip()
     if not title:
         flash("Nhập tên món quà đã.", "error")
+        db().commit()
         return redirect(url_for("participant", token=token))
     raw_url = (request.form.get("url") or "").strip()
     safe_url = clean_url(raw_url)
     if raw_url and not safe_url:
         flash("Link shop phải bắt đầu bằng http:// hoặc https://.", "error")
+        db().commit()
         return redirect(url_for("participant", token=token))
     try:
         image_path = save_wishlist_image(request.files.get("image"))
     except DrawError as exc:
         flash(str(exc), "error")
+        db().commit()
         return redirect(url_for("participant", token=token))
     db().execute(
         "INSERT INTO wishlist_items(participant_id, title, url, note, image_path, created_at) VALUES (?,?,?,?,?,?)",
         (me["id"], title, safe_url,
          (request.form.get("note") or "").strip(), image_path, now_iso()))
     db().commit()
-    flash("Đã thêm món vào wishlist.", "ok")
+    flash(f"Đã thêm món vào wishlist ({cur_count + 1}/3).", "ok")
     return redirect(url_for("participant", token=token))
 
 

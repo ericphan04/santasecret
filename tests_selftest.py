@@ -117,7 +117,8 @@ with santa.app.app_context():
 
 res = client.get(f"/party/{party_token}")
 html = res.get_data(as_text=True)
-check("bảng phân công hiện trên admin", "Bảng phân công" in html)
+check("admin hiện tab Số bí ẩn và không lộ bảng phân công tên người tặng",
+      "Số bí ẩn" in html and "Bảng phân công" not in html)
 
 # ---------------------------------------------------------------- email ui ---
 res = client.get(f"/party/{party_token}/email")
@@ -150,15 +151,20 @@ check("hiện tên người được tặng", santee["name"] in html)
 check("không lộ bảng phân công của người khác", "Bảng phân công" not in html)
 
 fake_png = b"\x89PNG\r\n\x1a\n\x00\x00\x00\rIHDR\x00\x00\x00\x01\x00\x00\x00\x01\x08\x02\x00\x00\x00\x90wS\xde"
+res_no_gender = client.post(f"/p/{me['token']}/wishlist",
+                            data={"title": "Quên giới tính", "url": "", "note": ""},
+                            follow_redirects=True)
+check("bắt buộc chọn giới tính khi thêm wishlist", "chọn giới tính" in res_no_gender.get_data(as_text=True))
+
 client.post(f"/p/{me['token']}/wishlist",
-            data={"title": "Sách", "url": "https://example.com", "note": "bìa cứng",
+            data={"gender": "Nữ", "title": "Sách", "url": "https://example.com", "note": "bìa cứng",
                   "image": (io.BytesIO(fake_png), "gift.png")},
             content_type="multipart/form-data",
             follow_redirects=True)
-client.post(f"/p/{me['token']}/wishlist", data={"title": "Bad", "url": "javascript:alert(1)", "note": ""},
+client.post(f"/p/{me['token']}/wishlist", data={"gender": "Nữ", "title": "Bad", "url": "javascript:alert(1)", "note": ""},
             follow_redirects=True)
 client.post(f"/p/{me['token']}/wishlist",
-            data={"title": "BadImg", "url": "", "note": "",
+            data={"gender": "Nữ", "title": "BadImg", "url": "", "note": "",
                   "image": (io.BytesIO(b"not-an-image"), "evil.png")},
             content_type="multipart/form-data",
             follow_redirects=True)
@@ -169,6 +175,14 @@ check("thêm wishlist item + ảnh hợp lệ & chặn URL/ảnh giả",
 item = items[0]
 res_img = client.get(f"/uploads/{item['image_path']}")
 check("serve ảnh wishlist 200", res_img.status_code == 200 and res_img.data.startswith(b"\x89PNG"))
+
+# Test tối đa 3 món wishlist
+client.post(f"/p/{me['token']}/wishlist", data={"title": "Món 2", "url": "", "note": ""})
+client.post(f"/p/{me['token']}/wishlist", data={"title": "Món 3", "url": "", "note": ""})
+res_4th = client.post(f"/p/{me['token']}/wishlist", data={"title": "Món 4", "url": "", "note": ""}, follow_redirects=True)
+with santa.app.app_context():
+    cnt_wish = santa.db().execute("SELECT COUNT(*) c FROM wishlist_items WHERE participant_id=?", (me["id"],)).fetchone()["c"]
+check("giới hạn tối đa 3 món wishlist", cnt_wish == 3 and "tối đa 3 món" in res_4th.get_data(as_text=True))
 
 client.post(f"/p/{me['token']}/note", data={"note": "Thích màu xanh"}, follow_redirects=True)
 with santa.app.app_context():
@@ -192,6 +206,22 @@ client.post(f"/p/{giver_of_me['token']}/claim/{item['id']}", follow_redirects=Tr
 with santa.app.app_context():
     item3 = santa.db().execute("SELECT * FROM wishlist_items WHERE id=?", (item["id"],)).fetchone()
 check("người tặng bỏ tick đã mua", item3["claimed_by"] is None)
+
+# ------------------------------------------------------ mystery code + start ---
+res_code = client.post(f"/p/{giver_of_me['token']}/gift-code", data={"gift_code": "42"}, follow_redirects=True)
+check("người tặng điền số bí ẩn #42", "#42" in res_code.get_data(as_text=True))
+
+res_dup_code = client.post(f"/p/{me['token']}/gift-code", data={"gift_code": "42"}, follow_redirects=True)
+check("chặn trùng số bí ẩn trong cùng party", "đã có người dùng" in res_dup_code.get_data(as_text=True))
+
+res_adm_codes = client.get(f"/party/{party_token}")
+adm_html = res_adm_codes.get_data(as_text=True)
+check("admin thấy số bí ẩn #42 của người nhận", "#42" in adm_html and me["name"] in adm_html)
+
+client.post(f"/party/{party_token}/start-game", follow_redirects=True)
+res_me_started = client.get(f"/p/{me['token']}")
+check("sau khi bắt đầu trò chơi -> người nhận thấy số bí ẩn #42 trên trang cá nhân",
+      "#42" in res_me_started.get_data(as_text=True) and "TRÒ CHƠI ĐÃ BẮT ĐẦU" in res_me_started.get_data(as_text=True))
 
 # ----------------------------------------------------------- stale draw + tpl ---
 client.post(f"/party/{party_token}/participants", data={"name": "ThêmMới", "email": ""})

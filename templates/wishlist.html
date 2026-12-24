@@ -5,7 +5,10 @@
 <div class="page-head">
   <span class="pill pill-green">🎄 Wishlist · {{ party.name }}</span>
   <h1 class="display-sm">Wishlist của {{ owner.name }} 🎁</h1>
-  <p class="lede">Gợi ý quà Giáng Sinh — không bắt buộc phải mua đúng những món này.</p>
+  <p class="lede">
+    {% if owner.gender %}<b>Giới tính: {{ owner.gender }}</b> · {% endif %}
+    Tối đa 3 món gợi ý — người tặng sẽ chọn 1 món để chuẩn bị.
+  </p>
 </div>
 
 <section class="panel">
