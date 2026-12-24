@@ -30,6 +30,7 @@
         <button class="btn btn-ghost">Chia lại</button>
       </form>
     {% else %}
+      <a class="btn btn-ghost" href="{{ url_for('email_composer', token=party.token) }}">Preview / Sửa mail ✉</a>
       <form method="post" action="{{ url_for('do_draw', token=party.token) }}">
         <button class="btn btn-primary btn-lg" {{ 'disabled' if stats.no_email > 0 }}
                 title="{{ 'Cần điền đủ email cho tất cả người chơi trước khi chia tên' if stats.no_email > 0 else 'Bắt đầu chia tên' }}">

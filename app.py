@@ -849,15 +849,23 @@ def reset_draw(token):
     return redirect(url_for("admin", token=token))
 
 
+def sample_pair(party_id: int):
+    rows = participants_of(party_id)
+    if not rows:
+        return None, None
+    giver = next((r for r in rows if r["receiver_id"]), rows[0])
+    if giver["receiver_id"]:
+        receiver = db().execute("SELECT * FROM participants WHERE id=?", (giver["receiver_id"],)).fetchone()
+    else:
+        receiver = rows[1] if len(rows) > 1 else rows[0]
+    return giver, receiver
+
+
 @app.get("/party/<token>/email")
 def email_composer(token):
     party = party_or_404(token)
     rows = participants_of(party["id"])
-    sample_giver = next((r for r in rows if r["receiver_id"]), rows[0] if rows else None)
-    receiver = None
-    if sample_giver and sample_giver["receiver_id"]:
-        receiver = db().execute("SELECT * FROM participants WHERE id=?",
-                                (sample_giver["receiver_id"],)).fetchone()
+    sample_giver, receiver = sample_pair(party["id"])
     ctx = email_context(party, sample_giver, receiver, base_url()) if sample_giver else {}
     subject_tpl = get_setting("email_subject")
     body_tpl = get_setting("email_body")
@@ -898,10 +906,7 @@ def email_save(token):
 @app.post("/party/<token>/email/preview")
 def email_preview(token):
     party = party_or_404(token)
-    rows = participants_of(party["id"])
-    giver = next((r for r in rows if r["receiver_id"]), rows[0] if rows else None)
-    receiver = db().execute("SELECT * FROM participants WHERE id=?",
-                            (giver["receiver_id"],)).fetchone() if giver and giver["receiver_id"] else None
+    giver, receiver = sample_pair(party["id"])
     if not giver:
         return jsonify({"ok": False, "error": "Chưa có người tham gia."}), 400
     ctx = email_context(party, giver, receiver, base_url())
@@ -965,13 +970,10 @@ def email_test(token):
     if not is_email(to):
         flash("Nhập địa chỉ mail hợp lệ để test.", "error")
         return redirect(url_for("email_composer", token=token))
-    rows = participants_of(party["id"])
-    giver = next((r for r in rows if r["receiver_id"]), rows[0] if rows else None)
+    giver, receiver = sample_pair(party["id"])
     if giver is None:
         flash("Chưa có người tham gia.", "error")
         return redirect(url_for("email_composer", token=token))
-    receiver = db().execute("SELECT * FROM participants WHERE id=?",
-                            (giver["receiver_id"],)).fetchone() if giver["receiver_id"] else giver
     ctx = email_context(party, giver, receiver, base_url())
     try:
         subject = render_template_string_safe(request.form.get("subject") or get_setting("email_subject"), ctx)
