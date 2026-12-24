@@ -32,23 +32,40 @@
   </div>
 
   <div id="assignRevealed" class="assign-card hidden">
-    <div class="assign-label">🎄 Bạn là Secret Santa của</div>
-    <div class="assign-name">{{ receiver.name }}</div>
+    {% if party.game_started %}
+      <div class="assign-label">🎉 ĐÃ CÔNG BỐ — BẠN LÀ SECRET SANTA CỦA</div>
+      <div class="assign-name">{{ receiver.name }}</div>
+    {% else %}
+      <div class="assign-label">🎭 BẠN LÀ SECRET SANTA CỦA</div>
+      <div class="assign-name">Người bí ẩn</div>
+    {% endif %}
     {% if receiver.gender %}
       <div style="margin:-8px 0 16px;"><span class="tag tag-gold">Giới tính: {{ receiver.gender }}</span></div>
     {% endif %}
     <div class="assign-actions">
-      <a class="btn btn-primary" href="#receiver-wishlist">Chọn quà & điền số bí ẩn ↓</a>
+      <a class="btn btn-primary" href="#receiver-wishlist">Xem wishlist & điền số bí ẩn ↓</a>
       <button type="button" class="btn btn-ghost btn-sm" id="hideAssignBtn">Ẩn lại 👀</button>
     </div>
-    <p class="hint">Giữ bí mật nhé — chỉ có bạn thấy tên này.</p>
+    <p class="hint">
+      {% if party.game_started %}
+        Host đã công bố trò chơi — giờ bạn đã biết danh tính người mình tặng quà rồi nhé!
+      {% else %}
+        Danh tính người nhận được giữ kín hoàn toàn — chỉ hiện Giới tính & Wishlist để bạn chuẩn bị quà. Tên thật sẽ được bật mí khi Host bấm Bắt đầu trò chơi!
+      {% endif %}
+    </p>
   </div>
 </section>
 
 <section class="panel hidden" id="receiver-wishlist">
   <div class="sec-head">
     <span class="sec-num">1</span>
-    <h3>Wishlist của {{ receiver.name }}{% if receiver.gender %} ({{ receiver.gender }}){% endif %}</h3>
+    <h3>
+      {% if party.game_started %}
+        Wishlist của {{ receiver.name }}{% if receiver.gender %} ({{ receiver.gender }}){% endif %}
+      {% else %}
+        Wishlist của Người bí ẩn{% if receiver.gender %} ({{ receiver.gender }}){% endif %}
+      {% endif %}
+    </h3>
   </div>
   {% if receiver.wishlist_note %}
     <blockquote class="quote">{{ receiver.wishlist_note }}</blockquote>
@@ -82,7 +99,7 @@
       {% endfor %}
     </ul>
   {% else %}
-    <p class="muted">{{ receiver.name }} chưa thêm món nào. Bạn có thể chọn quà theo cảm nhận hoặc chờ họ cập nhật nhé!</p>
+    <p class="muted">{{ receiver.name if party.game_started else 'Người bí ẩn này' }} chưa thêm món nào. Bạn có thể chọn quà theo cảm nhận hoặc chờ họ cập nhật nhé!</p>
   {% endif %}
 
   <div class="details" style="margin-top:20px;border-style:solid;border-color:var(--gold);background:var(--gold-soft);">

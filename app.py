@@ -421,15 +421,26 @@ def email_context(party, giver, receiver, base_url: str) -> dict:
             event_date_line = f"Ngày trao quà: {date_raw}"
     else:
         event_date_line = "Ngày trao quà: chưa chốt"
+    if receiver:
+        if party["game_started"]:
+            rec_display = receiver["name"]
+            wish_link = f"{base_url}/wish/{receiver['wishlist_slug']}"
+        else:
+            rec_display = f"Người bí ẩn ({receiver['gender']})" if receiver["gender"] else "Người bí ẩn"
+            wish_link = f"{base_url}/p/{giver['token']}#receiver-wishlist"
+    else:
+        rec_display = "Người bí ẩn"
+        wish_link = base_url
+
     return {
         "app_title": APP_TITLE,
         "party_name": party["name"],
         "organizer_name": org["name"] if org else "—",
         "giver_name": giver["name"],
-        "receiver_name": receiver["name"] if receiver else "—",
+        "receiver_name": rec_display,
         "budget_line": budget_line,
         "event_date_line": event_date_line,
-        "wishlist_url": f"{base_url}/wish/{receiver['wishlist_slug']}" if receiver else base_url,
+        "wishlist_url": wish_link,
         "personal_url": f"{base_url}/p/{giver['token']}",
         "party_url": f"{base_url}/party/{party['token']}",
         "year": datetime.now().year,

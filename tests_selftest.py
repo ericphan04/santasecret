@@ -147,7 +147,8 @@ with santa.app.app_context():
 res = client.get(f"/p/{me['token']}")
 html = res.get_data(as_text=True)
 check("trang người chơi 200", res.status_code == 200)
-check("hiện tên người được tặng", santee["name"] in html)
+check("trước khi công bố -> ẩn tên thật người nhận, hiện Người bí ẩn",
+      "Người bí ẩn" in html and santee["name"] not in html)
 check("không lộ bảng phân công của người khác", "Bảng phân công" not in html)
 
 fake_png = b"\x89PNG\r\n\x1a\n\x00\x00\x00\rIHDR\x00\x00\x00\x01\x00\x00\x00\x01\x08\x02\x00\x00\x00\x90wS\xde"
@@ -220,8 +221,9 @@ check("admin thấy số bí ẩn #42 của người nhận", "#42" in adm_html 
 
 client.post(f"/party/{party_token}/start-game", follow_redirects=True)
 res_me_started = client.get(f"/p/{me['token']}")
-check("sau khi bắt đầu trò chơi -> người nhận thấy số bí ẩn #42 trên trang cá nhân",
-      "#42" in res_me_started.get_data(as_text=True) and "TRÒ CHƠI ĐÃ BẮT ĐẦU" in res_me_started.get_data(as_text=True))
+me_started_html = res_me_started.get_data(as_text=True)
+check("sau khi bắt đầu trò chơi -> người nhận thấy số bí ẩn #42 và công bố tên thật người mình tặng",
+      "#42" in me_started_html and "TRÒ CHƠI ĐÃ BẮT ĐẦU" in me_started_html and santee["name"] in me_started_html)
 
 # ----------------------------------------------------------- stale draw + tpl ---
 client.post(f"/party/{party_token}/participants", data={"name": "ThêmMới", "email": ""})
