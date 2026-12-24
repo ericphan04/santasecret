@@ -1,0 +1,36 @@
+{% extends "base.html" %}
+{% block title %}Wishlist của {{ owner.name }}{% endblock %}
+{% block content %}
+
+<div class="page-head">
+  <span class="pill">🎄 {{ party.name }}</span>
+  <h1 class="display-sm">Wishlist của {{ owner.name }}</h1>
+  <p class="lede">Gợi ý quà — không bắt buộc phải mua đúng những món này.</p>
+</div>
+
+<section class="panel">
+  {% if owner.wishlist_note %}
+    <blockquote class="quote">{{ owner.wishlist_note }}</blockquote>
+  {% endif %}
+
+  {% if items %}
+    <ul class="wishlist readonly">
+      {% for item in items %}
+        <li class="{{ 'claimed' if item.claimed_by else '' }}">
+          <div class="wishlist-main">
+            <div class="wishlist-title">
+              {{ loop.index }}. {{ item.title }}
+              {% if item.url %}<a href="{{ item.url }}" target="_blank" rel="noopener" class="mini-link">link ↗</a>{% endif %}
+            </div>
+            {% if item.note %}<div class="wishlist-note">{{ item.note }}</div>{% endif %}
+          </div>
+          {% if item.claimed_by %}<span class="tag tag-muted">đã có người mua</span>{% endif %}
+        </li>
+      {% endfor %}
+    </ul>
+  {% else %}
+    <p class="muted">{{ owner.name }} chưa thêm món nào vào wishlist.</p>
+  {% endif %}
+</section>
+
+{% endblock %}

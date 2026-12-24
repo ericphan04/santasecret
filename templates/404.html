@@ -1,0 +1,12 @@
+{% extends "base.html" %}
+{% block title %}Không tìm thấy{% endblock %}
+{% block content %}
+<div class="join-wrap">
+  <div class="join-card">
+    <div class="empty-icon">🎅</div>
+    <h1 class="display-sm">404</h1>
+    <p class="lede">Link này không tồn tại — có thể party đã bị xoá hoặc bạn gõ sai token.</p>
+    <a class="btn btn-primary" href="{{ url_for('index') }}">Về trang chủ</a>
+  </div>
+</div>
+{% endblock %}

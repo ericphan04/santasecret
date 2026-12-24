@@ -1,0 +1,242 @@
+{% extends "base.html" %}
+{% block title %}Tạo party — {{ app_title }}{% endblock %}
+{% block content %}
+
+<div class="page-head">
+  <h1 class="display-sm">Tạo party mới</h1>
+  <p class="lede">Điền ba bước. Sau khi tạo, bạn nhận trang quản lý riêng để chia tên và gửi mail.</p>
+</div>
+
+<div class="stepper" id="stepper">
+  <div class="step active" data-step="1"><span>1</span> Người chơi</div>
+  <div class="step" data-step="2"><span>2</span> Cấu hình</div>
+  <div class="step" data-step="3"><span>3</span> Xem lại</div>
+</div>
+
+<form method="post" action="{{ url_for('create_submit') }}" id="createForm" class="wizard">
+
+  <!-- STEP 1 -->
+  <section class="panel step-panel active" data-panel="1">
+    <h2>Ai chơi?</h2>
+
+    <div class="fieldset">
+      <h3 class="fieldset-title">Người tổ chức</h3>
+      <div class="row-2">
+        <label class="field">
+          <span>Tên của bạn *</span>
+          <input type="text" name="organizer_name" id="organizer_name" required placeholder="VD: Minh">
+        </label>
+        <label class="field">
+          <span>Email của bạn</span>
+          <input type="email" name="organizer_email" id="organizer_email" placeholder="minh@gmail.com">
+        </label>
+      </div>
+      <p class="hint">Bạn cũng tham gia chơi, và là người nhận toàn bộ bảng phân công.</p>
+    </div>
+
+    <div class="fieldset">
+      <h3 class="fieldset-title">Những người còn lại</h3>
+      <div id="players" class="players"></div>
+      <button type="button" class="btn btn-ghost" id="addPlayer">+ Thêm người</button>
+      <p class="hint">Cần tổng cộng ít nhất 3 người.</p>
+    </div>
+
+    <details class="details">
+      <summary>Dán cả danh sách CSV / Excel</summary>
+      <p class="hint">Mỗi dòng: <code>Tên, email</code> — hoặc chỉ <code>Tên</code>. Dòng trống bị bỏ qua.</p>
+      <textarea id="csvBox" rows="6" placeholder="Linh, linh@gmail.com&#10;Đức, duc@gmail.com&#10;Trang"></textarea>
+      <button type="button" class="btn btn-ghost btn-sm" id="csvImport">Nhập danh sách</button>
+    </details>
+
+    <div class="wizard-actions">
+      <span></span>
+      <button type="button" class="btn btn-primary" data-next="2">Tiếp theo →</button>
+    </div>
+  </section>
+
+  <!-- STEP 2 -->
+  <section class="panel step-panel" data-panel="2">
+    <h2>Cấu hình party</h2>
+
+    <div class="row-2">
+      <label class="field">
+        <span>Tên party *</span>
+        <input type="text" name="party_name" required placeholder="VD: Noel công ty 2026">
+      </label>
+      <label class="field">
+        <span>Ngày trao quà</span>
+        <input type="date" name="event_date">
+      </label>
+    </div>
+
+    <div class="row-2">
+      <label class="field">
+        <span>Ngân sách gợi ý</span>
+        <input type="text" name="budget" placeholder="VD: 200000">
+      </label>
+      <label class="field">
+        <span>Đơn vị tiền</span>
+        <select name="currency">
+          <option value="VNĐ">VNĐ</option>
+          <option value="USD">USD</option>
+          <option value="EUR">EUR</option>
+          <option value="JPY">JPY</option>
+        </select>
+      </label>
+    </div>
+
+    <label class="field">
+      <span>Ghi chú cho cả hội</span>
+      <textarea name="note" rows="3" placeholder="VD: Quà dưới 200k, trao quà tại quán cà phê quen..."></textarea>
+    </label>
+
+    <label class="check">
+      <input type="checkbox" name="join_open" value="1">
+      <span>
+        <b>Cho phép vào bằng link</b>
+        <small>Ai có link party đều tự thêm tên mình được. Tiện khi gửi vào group chat.</small>
+      </span>
+    </label>
+
+    <div class="wizard-actions">
+      <button type="button" class="btn btn-ghost" data-back="1">← Quay lại</button>
+      <button type="button" class="btn btn-primary" data-next="3">Tiếp theo →</button>
+    </div>
+  </section>
+
+  <!-- STEP 3 -->
+  <section class="panel step-panel" data-panel="3">
+    <h2>Xem lại</h2>
+    <div id="review" class="review"></div>
+    <p class="hint">Sau khi tạo bạn có thể thêm người, đặt cặp loại trừ và chia tên lại tuỳ ý.</p>
+    <div class="wizard-actions">
+      <button type="button" class="btn btn-ghost" data-back="2">← Quay lại</button>
+      <button type="submit" class="btn btn-primary btn-lg">Tạo party ✦</button>
+    </div>
+  </section>
+</form>
+
+{% endblock %}
+
+{% block scripts %}
+<script>
+(function () {
+  const stepper = document.getElementById('stepper');
+  const panels = document.querySelectorAll('.step-panel');
+  const players = document.getElementById('players');
+
+  function go(step) {
+    panels.forEach(p => p.classList.toggle('active', p.dataset.panel === String(step)));
+    stepper.querySelectorAll('.step').forEach(s => {
+      const n = Number(s.dataset.step);
+      s.classList.toggle('active', n === step);
+      s.classList.toggle('done', n < step);
+    });
+    if (step === 3) buildReview();
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  }
+
+  function playerRow(name = '', email = '') {
+    const div = document.createElement('div');
+    div.className = 'player-row';
+    div.innerHTML = `
+      <input type="text" name="p_name[]" placeholder="Tên" value="${escapeAttr(name)}">
+      <input type="email" name="p_email[]" placeholder="email@gmail.com" value="${escapeAttr(email)}">
+      <button type="button" class="icon-btn" title="Xoá">✕</button>`;
+    div.querySelector('.icon-btn').addEventListener('click', () => div.remove());
+    return div;
+  }
+
+  function escapeAttr(v) {
+    return String(v).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+  }
+
+  function addRow(name = '', email = '') { players.appendChild(playerRow(name, email)); }
+
+  document.getElementById('addPlayer').addEventListener('click', () => {
+    addRow();
+    players.lastElementChild.querySelector('input').focus();
+  });
+
+  document.getElementById('csvImport').addEventListener('click', () => {
+    const raw = document.getElementById('csvBox').value;
+    let added = 0;
+    raw.split(/\r?\n/).forEach(line => {
+      const parts = line.split(/[,;\t]/).map(s => s.trim()).filter(Boolean);
+      if (!parts.length) return;
+      addRow(parts[0], parts[1] || '');
+      added++;
+    });
+    if (added) document.getElementById('csvBox').value = '';
+  });
+
+  document.querySelectorAll('[data-next]').forEach(btn => {
+    btn.addEventListener('click', () => {
+      const target = Number(btn.dataset.next);
+      if (target === 2) {
+        const org = document.getElementById('organizer_name').value.trim();
+        if (!org) {
+          document.getElementById('organizer_name').focus();
+          return;
+        }
+        const seen = new Set([org.toLowerCase()]);
+        players.querySelectorAll('.player-row [name="p_name[]"]').forEach(inp => {
+          const v = inp.value.trim();
+          if (v) seen.add(v.toLowerCase());
+        });
+        if (seen.size < 3) {
+          alert('Cần ít nhất 3 người chơi (không trùng tên) mới tiếp tục được.');
+          const empty = Array.from(players.querySelectorAll('.player-row [name="p_name[]"]')).find(i => !i.value.trim());
+          if (empty) empty.focus();
+          else { addRow(); players.lastElementChild.querySelector('input').focus(); }
+          return;
+        }
+      }
+      if (target === 3) {
+        if (!document.querySelector('[name=party_name]').value.trim()) {
+          document.querySelector('[name=party_name]').focus();
+          return;
+        }
+      }
+      go(target);
+    });
+  });
+
+  document.querySelectorAll('[data-back]').forEach(btn => {
+    btn.addEventListener('click', () => go(Number(btn.dataset.back)));
+  });
+
+  function buildReview() {
+    const organizer = document.getElementById('organizer_name').value.trim() || '(chưa nhập)';
+    const people = [];
+    players.querySelectorAll('.player-row').forEach(row => {
+      const n = row.querySelector('[name="p_name[]"]').value.trim();
+      const e = row.querySelector('[name="p_email[]"]').value.trim();
+      if (n) people.push({ n, e });
+    });
+    const partyName = document.querySelector('[name=party_name]').value.trim();
+    const budget = document.querySelector('[name=budget]').value.trim();
+    const currency = document.querySelector('[name=currency]').value;
+    const date = document.querySelector('[name=event_date]').value;
+    const joinOpen = document.querySelector('[name=join_open]').checked;
+
+    document.getElementById('review').innerHTML = `
+      <div class="review-block">
+        <div class="review-label">Party</div>
+        <div class="review-value">${escapeAttr(partyName || '(chưa đặt tên)')}</div>
+        <div class="review-sub">${date ? 'Ngày: ' + date : 'Chưa chốt ngày'} · ${budget ? budget + ' ' + currency : 'Không đặt ngân sách'} · ${joinOpen ? 'Mở vào bằng link' : 'Chỉ người được mời'}</div>
+      </div>
+      <div class="review-block">
+        <div class="review-label">${people.length + 1} người tham gia</div>
+        <div class="chips">
+          <span class="chip chip-host">${escapeAttr(organizer)} (host)</span>
+          ${people.map(p => `<span class="chip">${escapeAttr(p.n)}${p.e ? '' : ' · chưa có mail'}</span>`).join('')}
+        </div>
+      </div>`;
+  }
+
+  addRow();
+  addRow();
+})();
+</script>
+{% endblock %}

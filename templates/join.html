@@ -1,0 +1,31 @@
+{% extends "base.html" %}
+{% block title %}Tham gia {{ party.name }}{% endblock %}
+{% block content %}
+
+{% if closed %}
+<div class="page-head">
+  <span class="pill pill-muted">Đã đóng</span>
+  <h1 class="display-sm">{{ party.name }}</h1>
+  <p class="lede">Party này không mở vào bằng link. Nhờ người tổ chức thêm bạn vào danh sách.</p>
+</div>
+{% else %}
+<div class="join-wrap">
+  <div class="join-card">
+    <span class="pill">🎁 Lời mời</span>
+    <h1 class="display-sm">{{ party.name }}</h1>
+    <p class="lede">
+      Bạn được mời chơi Secret Santa.
+      {% if party.budget %}Ngân sách {{ party.budget }} {{ party.currency }}.{% endif %}
+      {% if party.event_date %}Trao quà ngày {{ party.event_date }}.{% endif %}
+    </p>
+    <form method="post" action="{{ url_for('join_submit', token=party.token) }}" class="stack-form">
+      <label class="field"><span>Tên của bạn *</span><input name="name" required placeholder="VD: Linh" autofocus></label>
+      <label class="field"><span>Email</span><input type="email" name="email" placeholder="linh@gmail.com"></label>
+      <button class="btn btn-primary btn-lg">Tham gia</button>
+    </form>
+    <p class="hint">Ghi email để nhận kết quả bốc thăm qua mail. Không có cũng chơi được.</p>
+  </div>
+</div>
+{% endif %}
+
+{% endblock %}

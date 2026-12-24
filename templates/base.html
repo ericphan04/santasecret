@@ -1,0 +1,47 @@
+<!doctype html>
+<html lang="vi">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>{% block title %}{{ app_title }}{% endblock %}</title>
+  <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
+  <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>🎁</text></svg>">
+</head>
+<body>
+<canvas id="snow" aria-hidden="true"></canvas>
+
+<header class="topbar">
+  <a class="brand" href="{{ url_for('index') }}">
+    <span class="brand-mark">✦</span>
+    <span class="brand-name">{{ app_title }}</span>
+  </a>
+  <nav class="topnav">
+    <a href="{{ url_for('index') }}">Trang chủ</a>
+    <a href="{{ url_for('create_page') }}" class="btn btn-ghost btn-sm">Tạo party</a>
+    <a href="{{ url_for('settings_page') }}" class="nav-dot" title="Cài đặt">⚙</a>
+  </nav>
+</header>
+
+{% with messages = get_flashed_messages(with_categories=true) %}
+  {% if messages %}
+    <div class="toasts">
+      {% for cat, msg in messages %}
+        <div class="toast toast-{{ cat }}">{{ msg }}</div>
+      {% endfor %}
+    </div>
+  {% endif %}
+{% endwith %}
+
+<main class="shell">
+  {% block content %}{% endblock %}
+</main>
+
+<footer class="footer">
+  <span>{{ app_title }} · Secret Santa organizer tự chạy</span>
+  <span class="muted">Không tài khoản · Không quảng cáo · Dữ liệu nằm trên máy bạn</span>
+</footer>
+
+<script src="{{ url_for('static', filename='app.js') }}"></script>
+{% block scripts %}{% endblock %}
+</body>
+</html>

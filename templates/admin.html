@@ -1,0 +1,193 @@
+{% extends "base.html" %}
+{% block title %}{{ party.name }} — Quản lý{% endblock %}
+{% block content %}
+
+{% if fresh %}
+<div class="banner banner-ok">
+  <b>Party đã tạo.</b> Lưu lại link quản lý dưới đây — ai có link này đều điều khiển được party.
+</div>
+<div class="copyline">
+  <input id="adminLink" readonly value="{{ base }}/party/{{ party.token }}">
+  <button class="btn btn-ghost btn-sm" data-copy="adminLink">Copy link quản lý</button>
+</div>
+{% endif %}
+
+<div class="page-head split">
+  <div>
+    <span class="pill">🎄 {{ 'Đã chia tên' if party.drawn else 'Chưa chia tên' }}</span>
+    <h1 class="display-sm">{{ party.name }}</h1>
+    <p class="lede">
+      {{ stats.total }} người ·
+      {% if party.budget %}{{ party.budget }} {{ party.currency }} ·{% endif %}
+      {% if party.event_date %}{{ party.event_date }} ·{% endif %}
+      {{ stats.exclusions }} cặp loại trừ
+    </p>
+  </div>
+  <div class="head-actions">
+    {% if party.drawn %}
+      <a class="btn btn-primary" href="{{ url_for('email_composer', token=party.token) }}">Gửi mail ✉</a>
+      <form method="post" action="{{ url_for('reset_draw', token=party.token) }}" onsubmit="return confirm('Xoá kết quả chia tên hiện tại?');">
+        <button class="btn btn-ghost">Chia lại</button>
+      </form>
+    {% else %}
+      <form method="post" action="{{ url_for('do_draw', token=party.token) }}">
+        <button class="btn btn-primary btn-lg">Chia tên ✦</button>
+      </form>
+    {% endif %}
+  </div>
+</div>
+
+{% if not smtp_ok[0] %}
+<div class="banner banner-warn">
+  <b>Chưa gửi mail được:</b> {{ smtp_ok[1] }}
+  <a href="{{ url_for('settings_page') }}">Mở cài đặt SMTP →</a>
+</div>
+{% endif %}
+
+<div class="tabs" data-tabs>
+  <button class="tab active" data-tab="people">Người chơi</button>
+  <button class="tab" data-tab="rules">Loại trừ</button>
+  <button class="tab" data-tab="setup">Cấu hình</button>
+  {% if party.drawn %}<button class="tab" data-tab="result">Bảng phân công</button>{% endif %}
+</div>
+
+<!-- PEOPLE -->
+<section class="tab-panel active" data-tab-panel="people">
+  <div class="panel">
+    <div class="table-scroll">
+    <table class="table">
+      <thead><tr><th>#</th><th>Tên</th><th>Email</th><th>Link riêng</th><th></th></tr></thead>
+      <tbody>
+      {% for p in participants %}
+        <tr>
+          <td class="muted">{{ loop.index }}</td>
+          <td>
+            <b>{{ p.name }}</b>
+            {% if p.is_organizer %}<span class="tag tag-gold">host</span>{% endif %}
+          </td>
+          <td class="muted">{{ p.email or '—' }}</td>
+          <td><a href="{{ url_for('participant', token=p.token) }}" class="mini-link">mở ↗</a></td>
+          <td class="right">
+            <form method="post" action="{{ url_for('delete_participant', token=party.token, pid=p.id) }}"
+                  onsubmit="return confirm('Xoá {{ p.name }} khỏi party?');">
+              <button class="icon-btn" title="Xoá">✕</button>
+            </form>
+          </td>
+        </tr>
+      {% endfor %}
+      </tbody>
+    </table>
+    </div>
+
+    <form method="post" action="{{ url_for('add_participant', token=party.token) }}" class="inline-form">
+      <input type="text" name="name" placeholder="Tên người mới" required>
+      <input type="email" name="email" placeholder="email@gmail.com">
+      <button class="btn btn-ghost">Thêm</button>
+    </form>
+
+    <div class="copyline">
+      <input id="joinLink" readonly value="{{ base }}/join/{{ party.token }}">
+      <button class="btn btn-ghost btn-sm" data-copy="joinLink">Copy link mời</button>
+      <span class="hint">{{ 'Đang mở — ai có link tự tham gia được' if party.join_open else 'Đang đóng — bật trong tab Cấu hình' }}</span>
+    </div>
+  </div>
+</section>
+
+<!-- RULES -->
+<section class="tab-panel" data-tab-panel="rules">
+  <div class="panel">
+    <h3>Ai không được bốc ai</h3>
+    <p class="hint">Áp dụng hai chiều. Cặp vợ chồng, sếp – nhân viên, người vừa cãi nhau…</p>
+    <form method="post" action="{{ url_for('add_exclusion', token=party.token) }}" class="inline-form">
+      <select name="a" required>
+        <option value="">— chọn người —</option>
+        {% for p in participants %}<option value="{{ p.id }}">{{ p.name }}</option>{% endfor %}
+      </select>
+      <span class="muted">↔</span>
+      <select name="b" required>
+        <option value="">— chọn người —</option>
+        {% for p in participants %}<option value="{{ p.id }}">{{ p.name }}</option>{% endfor %}
+      </select>
+      <button class="btn btn-ghost">Thêm cặp</button>
+    </form>
+
+    {% if exclusions %}
+      <ul class="rule-list">
+        {% for e in exclusions %}
+          <li>
+            <span>{{ e.a_name }} ↔ {{ e.b_name }}</span>
+            <form method="post" action="{{ url_for('delete_exclusion', token=party.token, eid=e.id) }}">
+              <button class="icon-btn">✕</button>
+            </form>
+          </li>
+        {% endfor %}
+      </ul>
+    {% else %}
+      <p class="muted">Chưa có cặp nào bị loại trừ.</p>
+    {% endif %}
+  </div>
+</section>
+
+<!-- SETUP -->
+<section class="tab-panel" data-tab-panel="setup">
+  <div class="panel">
+    <form method="post" action="{{ url_for('admin_settings', token=party.token) }}">
+      <div class="row-2">
+        <label class="field"><span>Tên party</span><input name="party_name" value="{{ party.name }}"></label>
+        <label class="field"><span>Ngày trao quà</span><input type="date" name="event_date" value="{{ party.event_date }}"></label>
+      </div>
+      <div class="row-2">
+        <label class="field"><span>Ngân sách</span><input name="budget" value="{{ party.budget }}"></label>
+        <label class="field">
+          <span>Đơn vị</span>
+          <select name="currency">
+            {% for c in ['VNĐ','USD','EUR','JPY'] %}
+              <option value="{{ c }}" {{ 'selected' if party.currency == c }}>{{ c }}</option>
+            {% endfor %}
+          </select>
+        </label>
+      </div>
+      <label class="field"><span>Ghi chú</span><textarea name="note" rows="3">{{ party.note }}</textarea></label>
+      <label class="check">
+        <input type="checkbox" name="join_open" value="1" {{ 'checked' if party.join_open }}>
+        <span><b>Mở vào bằng link</b><small>Ai có link party tự thêm tên mình.</small></span>
+      </label>
+      <button class="btn btn-primary">Lưu</button>
+    </form>
+  </div>
+</section>
+
+<!-- RESULT -->
+{% if party.drawn %}
+<section class="tab-panel" data-tab-panel="result">
+  <div class="panel">
+    <div class="banner banner-info">
+      Chỉ trang quản lý này thấy toàn bộ. Người chơi chỉ thấy phần mình tặng.
+    </div>
+    <div class="table-scroll">
+    <table class="table">
+      <thead><tr><th>Người tặng</th><th></th><th>Người được tặng</th><th>Email</th></tr></thead>
+      <tbody>
+      {% for a in assignments %}
+        <tr>
+          <td><b>{{ a.giver }}</b></td>
+          <td class="muted">→</td>
+          <td>{{ a.receiver }}</td>
+          <td class="muted">{{ a.giver_email or '—' }}</td>
+        </tr>
+      {% endfor %}
+      </tbody>
+    </table>
+    </div>
+    <div class="head-actions">
+      <form method="post" action="{{ url_for('email_send', token=party.token) }}">
+        <input type="hidden" name="participant_id" value="all">
+        <button class="btn btn-primary">Gửi mail cho tất cả</button>
+      </form>
+      <a class="btn btn-ghost" href="{{ url_for('email_composer', token=party.token) }}">Sửa nội dung mail</a>
+    </div>
+  </div>
+</section>
+{% endif %}
+
+{% endblock %}

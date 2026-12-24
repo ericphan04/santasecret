@@ -1,0 +1,227 @@
+#!/usr/bin/env python3
+# -*- coding: utf-8 -*-
+"""Self-test: dựng DB tạm, chạy toàn bộ luồng nghiệp vụ, kiểm tra ràng buộc chia tên."""
+import os
+import random
+import sys
+import tempfile
+
+TMP = os.path.join(tempfile.gettempdir(), "santadraw_selftest.db")
+if os.path.exists(TMP):
+    os.remove(TMP)
+os.environ["SANTA_DB"] = TMP
+
+try:
+    sys.stdout.reconfigure(encoding="utf-8", errors="replace")
+except Exception:
+    pass
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import app as santa  # noqa: E402
+
+santa.init_db()
+client = santa.app.test_client()
+
+failures = []
+
+
+def check(name, cond, extra=""):
+    print(("  ok   " if cond else "  FAIL ") + name + (f"  {extra}" if extra else ""))
+    if not cond:
+        failures.append(name)
+
+
+# ---------------------------------------------------------------- draw unit ---
+print("\n[1] draw engine")
+from app import DrawError, build_assignment
+
+rng = random.Random(7)
+ids = list(range(1, 9))
+pairs = [(1, 2), (3, 4), (5, 6)]
+for _ in range(300):
+    a = build_assignment(ids, pairs, rng)
+    assert sorted(a.keys()) == ids
+    assert sorted(a.values()) == ids, "không phải song ánh"
+    for g, r in a.items():
+        assert g != r, "tự bốc mình"
+        assert (g, r) not in pairs and (r, g) not in pairs, "rơi vào cặp loại trừ"
+check("300 lần chia đều hợp lệ (song ánh, không tự bốc, không trùng cặp loại trừ)", True)
+
+try:
+    build_assignment([1, 2], [])
+    check("chặn <3 người", False)
+except DrawError:
+    check("chặn <3 người", True)
+
+try:
+    build_assignment([1, 2, 3], [(1, 2)])
+    check("không có nghiệm -> DrawError", False)
+except DrawError:
+    check("không có nghiệm -> DrawError", True)
+
+# --------------------------------------------------------------- http flow ---
+print("\n[2] luồng tạo party")
+res = client.post("/create", data={
+    "party_name": "Noel Test",
+    "organizer_name": "Minh",
+    "organizer_email": "minh@test.local",
+    "budget": "200000",
+    "currency": "VNĐ",
+    "event_date": "2026-12-24",
+    "p_name[]": ["Linh", "Đức", "Trang", "Hùng"],
+    "p_email[]": ["linh@test.local", "duc@test.local", "", "hung@test.local"],
+}, follow_redirects=False)
+check("POST /create trả 302", res.status_code == 302, res.headers.get("Location", ""))
+loc = res.headers["Location"]
+admin_path = loc.replace("http://localhost", "")
+party_token = admin_path.split("/party/")[1].split("?")[0]
+
+res = client.get(f"/party/{party_token}")
+check("trang admin render 200", res.status_code == 200)
+check("admin thấy tên party", "Noel Test" in res.get_data(as_text=True))
+
+with santa.app.app_context():
+    party = santa.party_by_token(party_token)
+    people = santa.participants_of(party["id"])
+    check("đủ 5 người tham gia", len(people) == 5, f"got {len(people)}")
+    ids = {p["name"]: p["id"] for p in people}
+
+# ---------------------------------------------------------------- exclusion ---
+res = client.post(f"/party/{party_token}/exclusions", data={"a": ids["Linh"], "b": ids["Đức"]},
+                  follow_redirects=True)
+check("thêm cặp loại trừ", "Đã loại trừ" in res.get_data(as_text=True))
+
+res = client.post(f"/party/{party_token}/draw", follow_redirects=True)
+check("chia tên thành công", "Đã chia tên xong" in res.get_data(as_text=True))
+
+with santa.app.app_context():
+    party = santa.party_by_token(party_token)
+    rows = santa.participants_of(party["id"])
+    givers = {r["id"]: r["receiver_id"] for r in rows}
+    check("mọi người đều có người được tặng", all(givers.values()))
+    check("song ánh", sorted(givers.values()) == sorted(givers.keys()))
+    check("không ai tự bốc mình", all(k != v for k, v in givers.items()))
+    lin, duc = ids["Linh"], ids["Đức"]
+    check("cặp loại trừ không rơi vào nhau",
+          givers[lin] != duc and givers[duc] != lin)
+    drawn_party = party
+
+res = client.get(f"/party/{party_token}")
+html = res.get_data(as_text=True)
+check("bảng phân công hiện trên admin", "Bảng phân công" in html)
+
+# ---------------------------------------------------------------- email ui ---
+res = client.get(f"/party/{party_token}/email")
+check("trang soạn mail 200", res.status_code == 200)
+body = res.get_data(as_text=True)
+check("có placeholder trong UI", "{{ receiver_name }}" in body)
+
+res = client.post(f"/party/{party_token}/email/preview",
+                  data={"subject": "Test {{ giver_name }}", "body": "<p>{{ receiver_name }}</p>"})
+data = res.get_json()
+check("preview render placeholder",
+      data["ok"] and data["subject"].startswith("Test ") and "<p>" in data["body"], str(data)[:120])
+
+res = client.post(f"/party/{party_token}/email/save",
+                  data={"subject": "Quà {{ party_name }}", "body": "<p>Chào {{ giver_name }}</p>"},
+                  follow_redirects=True)
+check("lưu template", "Đã lưu template mail" in res.get_data(as_text=True))
+
+# ---------------------------------------------------------- participant page ---
+with santa.app.app_context():
+    party = santa.party_by_token(party_token)
+    people = santa.participants_of(party["id"])
+    me = people[1]
+    santee = next(p for p in people if p["id"] == me["receiver_id"])
+
+res = client.get(f"/p/{me['token']}")
+html = res.get_data(as_text=True)
+check("trang người chơi 200", res.status_code == 200)
+check("hiện tên người được tặng", santee["name"] in html)
+check("không lộ bảng phân công của người khác", "Bảng phân công" not in html)
+
+client.post(f"/p/{me['token']}/wishlist", data={"title": "Sách", "url": "https://example.com", "note": "bìa cứng"},
+            follow_redirects=True)
+client.post(f"/p/{me['token']}/wishlist", data={"title": "Bad", "url": "javascript:alert(1)", "note": ""},
+            follow_redirects=True)
+with santa.app.app_context():
+    items = santa.db().execute("SELECT * FROM wishlist_items WHERE participant_id=?", (me["id"],)).fetchall()
+check("thêm wishlist item hợp lệ & chặn javascript: URL", len(items) == 1 and items[0]["title"] == "Sách")
+item = items[0]
+
+client.post(f"/p/{me['token']}/note", data={"note": "Thích màu xanh"}, follow_redirects=True)
+res = client.get(f"/wish/{me['wishlist_slug']}")
+check("wishlist công khai 200 + hiện note", res.status_code == 200 and "Sách" in res.get_data(as_text=True) and "Thích màu xanh" in res.get_data(as_text=True))
+
+res_self = client.post(f"/p/{me['token']}/claim/{item['id']}")
+check("chặn tự tick wishlist của chính mình -> 403", res_self.status_code == 403)
+
+with santa.app.app_context():
+    giver_of_me = next(p for p in santa.participants_of(party["id"]) if p["receiver_id"] == me["id"])
+
+client.post(f"/p/{giver_of_me['token']}/claim/{item['id']}", follow_redirects=True)
+with santa.app.app_context():
+    item2 = santa.db().execute("SELECT * FROM wishlist_items WHERE id=?", (item["id"],)).fetchone()
+check("người tặng tick đã mua", item2["claimed_by"] == giver_of_me["id"])
+
+client.post(f"/p/{giver_of_me['token']}/claim/{item['id']}", follow_redirects=True)
+with santa.app.app_context():
+    item3 = santa.db().execute("SELECT * FROM wishlist_items WHERE id=?", (item["id"],)).fetchone()
+check("người tặng bỏ tick đã mua", item3["claimed_by"] is None)
+
+# ----------------------------------------------------------- stale draw + tpl ---
+client.post(f"/party/{party_token}/participants", data={"name": "ThêmMới", "email": ""})
+with santa.app.app_context():
+    party = santa.party_by_token(party_token)
+    people_after = santa.participants_of(party["id"])
+check("thêm người sau khi chia -> xoá sạch receiver_id",
+      party["drawn"] == 0 and all(p["receiver_id"] is None for p in people_after))
+res_stale = client.get(f"/p/{me['token']}")
+check("trang người chơi không hiện kết quả cũ khi chưa chia lại",
+      "Chưa chia tên" in res_stale.get_data(as_text=True))
+
+client.post(f"/party/{party_token}/email/save", data={"subject": "{{ broken", "body": "<p>ok</p>"})
+res_broken_em = client.get(f"/party/{party_token}/email")
+check("template lỗi cú pháp không làm 500 trang email", res_broken_em.status_code == 200)
+res_broken_test = client.post(f"/party/{party_token}/email/test",
+                              data={"to_email": "a@b.co", "subject": "{{ broken", "body": "x"},
+                              follow_redirects=True)
+check("email/test với template lỗi không 500", res_broken_test.status_code == 200)
+
+# -------------------------------------------------------------------- join ---
+with santa.app.app_context():
+    party = santa.party_by_token(party_token)
+    conn = santa.db()
+    conn.execute("UPDATE parties SET join_open=0 WHERE id=?", (party["id"],))
+    conn.commit()
+res = client.get(f"/join/{party_token}")
+check("join đóng -> 403", res.status_code == 403)
+
+with santa.app.app_context():
+    party = santa.party_by_token(party_token)
+    conn = santa.db()
+    conn.execute("UPDATE parties SET join_open=1, drawn=0 WHERE id=?", (party["id"],))
+    conn.commit()
+
+res_dup = client.post(f"/join/{party_token}", data={"name": "Minh", "email": ""}, follow_redirects=False)
+check("join trùng tên bị chặn (không lộ /p/<token>)",
+      res_dup.status_code == 302 and f"/join/{party_token}" in res_dup.headers["Location"])
+
+res = client.post(f"/join/{party_token}", data={"name": "Khách", "email": "khach@test.local"},
+                  follow_redirects=False)
+check("join mở -> 302 tới trang cá nhân", res.status_code == 302 and "/p/" in res.headers["Location"])
+
+# ---------------------------------------------------------------- settings ---
+res = client.get("/settings")
+check("settings khoá khi chưa đăng nhập", "Cần mật khẩu" in res.get_data(as_text=True))
+res = client.post("/settings/login", data={"passcode": "santa2025"}, follow_redirects=True)
+check("đăng nhập settings", "SMTP" in res.get_data(as_text=True))
+
+# ------------------------------------------------------------------ broken ---
+res = client.get("/party/khong-ton-tai")
+check("token sai -> 404", res.status_code == 404)
+res = client.get("/health")
+check("/health ok", res.get_json()["ok"] is True)
+
+print("\n" + ("TẤT CẢ PASS" if not failures else f"{len(failures)} FAIL: {failures}"))
+sys.exit(1 if failures else 0)

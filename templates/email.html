@@ -1,0 +1,146 @@
+{% extends "base.html" %}
+{% block title %}Email — {{ party.name }}{% endblock %}
+{% block content %}
+
+<div class="page-head split">
+  <div>
+    <span class="pill">✉️ Template mail</span>
+    <h1 class="display-sm">Nội dung gửi cho người chơi</h1>
+    <p class="lede">Sửa tiêu đề và nội dung. Chèn biến bằng cách bấm vào danh sách bên phải. Xem trước y như mail thật.</p>
+  </div>
+  <div class="head-actions">
+    <a class="btn btn-ghost" href="{{ url_for('admin', token=party.token) }}">← Về party</a>
+  </div>
+</div>
+
+{% if not smtp_ok[0] %}
+<div class="banner banner-warn">
+  <b>Chưa cấu hình SMTP:</b> {{ smtp_ok[1] }}
+  <a href="{{ url_for('settings_page') }}">Mở cài đặt →</a>
+</div>
+{% endif %}
+
+<form method="post" action="{{ url_for('email_save', token=party.token) }}" id="mailForm" class="composer">
+  <div class="composer-left">
+    <div class="panel">
+      <label class="field">
+        <span>Tiêu đề</span>
+        <input name="subject" id="subject" value="{{ subject }}">
+      </label>
+      <label class="field">
+        <span>Nội dung (HTML được)</span>
+        <textarea name="body" id="body" rows="22" class="mono">{{ body }}</textarea>
+      </label>
+      <div class="head-actions">
+        <button class="btn btn-primary">Lưu template</button>
+        <button type="button" class="btn btn-ghost" id="previewBtn">Xem trước</button>
+      </div>
+    </div>
+
+    <div class="panel">
+      <h3>Gửi thử</h3>
+      <div class="inline-form">
+        <input type="email" name="to_email" form="testForm" placeholder="mail của bạn để test">
+        <button class="btn btn-ghost" form="testForm">Gửi test</button>
+      </div>
+      <p class="hint">Lưu template trước, bản test dùng nội dung đang gõ trên form.</p>
+    </div>
+  </div>
+
+  <aside class="composer-right">
+    <div class="panel">
+      <h3>Biến dùng được</h3>
+      <div class="ph-list">
+        {% for token, desc in placeholders %}
+          <button type="button" class="ph" data-ph="{{ token }}" title="{{ desc }}">{{ token }}</button>
+        {% endfor %}
+      </div>
+      <p class="hint">Bấm để chèn vào ô đang trỏ tới.</p>
+    </div>
+
+    <div class="panel">
+      <h3>Xem trước</h3>
+      <div class="preview-subject" id="previewSubject">{{ preview_subject }}</div>
+      <iframe id="previewFrame" class="preview-frame" srcdoc="{{ preview_body|e }}"></iframe>
+    </div>
+  </aside>
+</form>
+
+<form method="post" action="{{ url_for('email_test', token=party.token) }}" id="testForm" class="hidden-form">
+  <input type="hidden" name="subject" id="testSubject" value="{{ subject }}">
+  <textarea name="body" id="testBodyHidden" class="hidden">{{ body }}</textarea>
+</form>
+
+<form method="post" action="{{ url_for('email_send', token=party.token) }}" id="sendForm" class="panel send-panel">
+  <div>
+    <h3>Gửi thật</h3>
+    <p class="hint">Gửi riêng từng người, mỗi mail chỉ chứa tên người họ tặng.</p>
+  </div>
+  <div class="inline-form">
+    <select name="participant_id">
+      <option value="all">Tất cả người chơi</option>
+      {% for p in participants %}
+        <option value="{{ p.id }}">{{ p.name }}{% if not p.email %} — chưa có mail{% endif %}</option>
+      {% endfor %}
+    </select>
+    <button class="btn btn-primary" {{ 'disabled' if not party.drawn }}>
+      {{ 'Gửi mail' if party.drawn else 'Chưa chia tên' }}
+    </button>
+  </div>
+</form>
+
+{% endblock %}
+
+{% block scripts %}
+<script>
+(function () {
+  const subject = document.getElementById('subject');
+  const body = document.getElementById('body');
+  let lastField = body;
+
+  [subject, body].forEach(el => el.addEventListener('focus', () => lastField = el));
+
+  document.querySelectorAll('.ph').forEach(btn => {
+    btn.addEventListener('click', () => {
+      const token = btn.dataset.ph;
+      const el = lastField;
+      const start = el.selectionStart ?? el.value.length;
+      const end = el.selectionEnd ?? el.value.length;
+      el.value = el.value.slice(0, start) + token + el.value.slice(end);
+      el.focus();
+      el.selectionStart = el.selectionEnd = start + token.length;
+    });
+  });
+
+  async function preview() {
+    const fd = new FormData();
+    fd.append('subject', subject.value);
+    fd.append('body', body.value);
+    const res = await fetch('{{ url_for("email_preview", token=party.token) }}', { method: 'POST', body: fd });
+    const data = await res.json();
+    if (!data.ok) {
+      document.getElementById('previewSubject').textContent = '⚠ ' + data.error;
+      return;
+    }
+    document.getElementById('previewSubject').textContent = data.subject;
+    document.getElementById('previewFrame').srcdoc = data.body;
+  }
+
+  document.getElementById('previewBtn').addEventListener('click', preview);
+  let timer;
+  [subject, body].forEach(el => el.addEventListener('input', () => {
+    clearTimeout(timer);
+    timer = setTimeout(preview, 600);
+  }));
+
+  document.getElementById('testForm').addEventListener('submit', () => {
+    document.getElementById('testSubject').value = subject.value;
+    document.getElementById('testBodyHidden').value = body.value;
+  });
+
+  document.getElementById('sendForm').addEventListener('submit', e => {
+    if (!confirm('Gửi mail thật cho danh sách đã chọn?')) e.preventDefault();
+  });
+})();
+</script>
+{% endblock %}

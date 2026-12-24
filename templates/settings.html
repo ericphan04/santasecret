@@ -1,0 +1,70 @@
+{% extends "base.html" %}
+{% block title %}Cài đặt{% endblock %}
+{% block content %}
+
+{% if locked %}
+<div class="join-wrap">
+  <div class="join-card">
+    <span class="pill">⚙ Cài đặt</span>
+    <h1 class="display-sm">Cần mật khẩu</h1>
+    <p class="lede">Mật khẩu mặc định là <code>santa2025</code> — đổi ngay sau khi vào.</p>
+    <form method="post" action="{{ url_for('settings_login') }}" class="stack-form">
+      <label class="field"><span>Mật khẩu</span><input type="password" name="passcode" autofocus required></label>
+      <button class="btn btn-primary">Mở khoá</button>
+    </form>
+  </div>
+</div>
+{% else %}
+
+<div class="page-head split">
+  <div>
+    <span class="pill">⚙ Cài đặt</span>
+    <h1 class="display-sm">SMTP & bảo mật</h1>
+    <p class="lede">Dùng Gmail: bật 2FA rồi tạo App Password 16 ký tự. Mật khẩu thường sẽ bị Gmail chặn.</p>
+  </div>
+  <form method="post" action="{{ url_for('settings_logout') }}"><button class="btn btn-ghost">Khoá lại</button></form>
+</div>
+
+{% if not smtp_ok[0] %}
+<div class="banner banner-warn">{{ smtp_ok[1] }}</div>
+{% endif %}
+
+<form method="post" action="{{ url_for('settings_save') }}" class="panel">
+  <h3>Tài khoản gửi</h3>
+  <div class="row-2">
+    <label class="field"><span>SMTP host</span><input name="smtp_host" value="{{ config.smtp_host }}"></label>
+    <label class="field"><span>Port</span><input name="smtp_port" value="{{ config.smtp_port }}"></label>
+  </div>
+  <div class="row-2">
+    <label class="field">
+      <span>Bảo mật</span>
+      <select name="smtp_encryption">
+        <option value="starttls" {{ 'selected' if config.smtp_encryption == 'starttls' }}>STARTTLS (587)</option>
+        <option value="ssl" {{ 'selected' if config.smtp_encryption == 'ssl' }}>SSL (465)</option>
+        <option value="none" {{ 'selected' if config.smtp_encryption == 'none' }}>Không (nội bộ)</option>
+      </select>
+    </label>
+    <label class="field"><span>Gmail</span><input name="smtp_user" value="{{ config.smtp_user }}" placeholder="ten@gmail.com"></label>
+  </div>
+  <label class="field">
+    <span>App Password</span>
+    <input type="password" name="smtp_password" value="{{ '********' if config.smtp_password else '' }}" placeholder="16 ký tự, không dấu cách">
+  </label>
+  <div class="row-2">
+    <label class="field"><span>Tên hiển thị</span><input name="smtp_from_name" value="{{ config.smtp_from_name }}"></label>
+    <label class="field"><span>Email gửi (tuỳ chọn)</span><input name="smtp_from_email" value="{{ config.smtp_from_email }}" placeholder="mặc định = Gmail ở trên"></label>
+  </div>
+  <label class="field"><span>Đổi mật khẩu cài đặt</span><input type="password" name="new_passcode" placeholder="để trống nếu không đổi"></label>
+  <button class="btn btn-primary">Lưu cấu hình</button>
+</form>
+
+<form method="post" action="{{ url_for('settings_test_smtp') }}" class="panel">
+  <h3>Test gửi</h3>
+  <div class="inline-form">
+    <input type="email" name="to_email" placeholder="mail nhận thử" required>
+    <button class="btn btn-ghost">Gửi mail test</button>
+  </div>
+</form>
+
+{% endif %}
+{% endblock %}

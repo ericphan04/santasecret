@@ -1,0 +1,101 @@
+{% extends "base.html" %}
+{% block title %}{{ app_title }} — Chia tên Secret Santa trong 3 bước{% endblock %}
+{% block content %}
+
+<section class="hero">
+  <div class="hero-copy">
+    <span class="pill">🎄 Mùa quà 2026</span>
+    <h1 class="display">Bốc thăm <em>Secret Santa</em><br>cho cả hội.</h1>
+    <p class="lede">
+      Nhập danh sách, đặt ngân sách, loại trừ những cặp không nên bốc nhau.
+      Hệ thống chia tên kín, gửi mail riêng cho từng người, ai cũng có wishlist.
+      Không cần tài khoản, không giới hạn số người.
+    </p>
+    <div class="cta-row">
+      <a class="btn btn-primary btn-lg" href="{{ url_for('create_page') }}">Tạo party ngay</a>
+      <a class="btn btn-ghost btn-lg" href="#how">Cách hoạt động</a>
+    </div>
+    <div class="hero-meta">
+      <span>✓ Tối thiểu 3 người</span>
+      <span>✓ Chia tên tức thì</span>
+      <span>✓ Gửi Gmail tự động</span>
+    </div>
+  </div>
+
+  <div class="hero-art" aria-hidden="true">
+    <div class="orb orb-a"></div>
+    <div class="orb orb-b"></div>
+    <div class="card-xmas">
+      <div class="card-xmas-top">
+        <span class="tag">Party: Văn phòng</span>
+        <span class="tag tag-gold">200k</span>
+      </div>
+      <div class="name-rows">
+        <div class="name-row"><span class="dot dot-a"></span>Minh <span class="arrow">→</span> <b>Linh</b></div>
+        <div class="name-row"><span class="dot dot-b"></span>Linh <span class="arrow">→</span> <b>Đức</b></div>
+        <div class="name-row"><span class="dot dot-c"></span>Đức <span class="arrow">→</span> <b>Trang</b></div>
+        <div class="name-row"><span class="dot dot-d"></span>Trang <span class="arrow">→</span> <b>Minh</b></div>
+      </div>
+      <div class="card-xmas-foot">🔒 Kín — không ai thấy của người khác</div>
+    </div>
+  </div>
+</section>
+
+<section id="how" class="section">
+  <h2 class="section-title">Ba bước, xong.</h2>
+  <div class="grid-3">
+    <article class="step-card">
+      <span class="step-num">01</span>
+      <h3>Thêm người chơi</h3>
+      <p>Tên + email từng người. Dán cả danh sách CSV cũng được. Cần ít nhất 3 người.</p>
+    </article>
+    <article class="step-card">
+      <span class="step-num">02</span>
+      <h3>Cấu hình party</h3>
+      <p>Đặt tên party, ngân sách, ngày trao quà. Chặn những cặp không được bốc nhau.</p>
+    </article>
+    <article class="step-card">
+      <span class="step-num">03</span>
+      <h3>Chia & gửi mail</h3>
+      <p>Bấm chia tên, xem trước mail, sửa nội dung, rồi gửi. Ai cũng nhận link riêng.</p>
+    </article>
+  </div>
+</section>
+
+<section class="section">
+  <h2 class="section-title">Có gì trong hộp</h2>
+  <div class="grid-2">
+    <article class="feature">
+      <h3>🎯 Chia tên có ràng buộc</h3>
+      <p>Không ai tự bốc mình. Cặp bị loại trừ (vợ chồng, sếp – nhân viên) không bao giờ rơi vào nhau. Thuật toán backtracking bảo đảm luôn ra kết quả hợp lệ nếu có nghiệm.</p>
+    </article>
+    <article class="feature">
+      <h3>✉️ Nội dung mail sửa được</h3>
+      <p>Tiêu đề và body là template — chèn tên người nhận, người được tặng, ngân sách, link wishlist. Xem trước bằng mail thật, sửa tới khi ưng rồi mới gửi.</p>
+    </article>
+    <article class="feature">
+      <h3>📝 Wishlist riêng từng người</h3>
+      <p>Mỗi người tự thêm món muốn nhận kèm link shop. Người tặng tick "đã mua" để không ai mua trùng.</p>
+    </article>
+    <article class="feature">
+      <h3>🔗 Vào bằng link</h3>
+      <p>Bật chế độ mở: gửi link vào group chat, ai vào tự thêm tên mình. Không cần nhập tay từng người.</p>
+    </article>
+    <article class="feature">
+      <h3>👀 Không ai thấy của ai</h3>
+      <p>Mỗi người chơi có token riêng trong URL. Người tổ chức xem được bảng phân công để kiểm tra, người chơi thì chỉ thấy phần mình tặng.</p>
+    </article>
+    <article class="feature">
+      <h3>♻️ Chia lại bất cứ lúc nào</h3>
+      <p>Thêm người, đổi cặp loại trừ — hệ thống tự mở khoá kết quả cũ, chia lại một nút.</p>
+    </article>
+  </div>
+</section>
+
+<section class="section cta-final">
+  <h2 class="display-sm">Sẵn sàng bốc thăm?</h2>
+  <p class="lede">Ba phút để cấu hình, một giây để chia tên, cả tháng để nghĩ quà.</p>
+  <a class="btn btn-primary btn-lg" href="{{ url_for('create_page') }}">Tạo party</a>
+</section>
+
+{% endblock %}

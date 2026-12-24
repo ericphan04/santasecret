@@ -1,0 +1,117 @@
+{% extends "base.html" %}
+{% block title %}{{ me.name }} — {{ party.name }}{% endblock %}
+{% block content %}
+
+<div class="page-head">
+  <span class="pill">🎁 {{ party.name }}</span>
+  <h1 class="display-sm">Chào {{ me.name }}</h1>
+  <p class="lede">
+    {% if party.note %}{{ party.note }} · {% endif %}
+    {% if party.budget %}Ngân sách {{ party.budget }} {{ party.currency }}{% endif %}
+  </p>
+</div>
+
+{% if receiver %}
+<section class="assign-card">
+  <div class="assign-label">Bạn là Secret Santa của</div>
+  <div class="assign-name">{{ receiver.name }}</div>
+  <div class="assign-actions">
+    <a class="btn btn-ghost btn-sm" href="{{ url_for('public_wishlist', slug=receiver.wishlist_slug) }}">Mở wishlist của {{ receiver.name }} ↗</a>
+  </div>
+  <p class="hint">Giữ kín nhé. Wishlist bên dưới tick được "đã mua" để không ai mua trùng.</p>
+</section>
+
+<section class="panel">
+  <h3>Wishlist của {{ receiver.name }}</h3>
+  {% if receiver_items %}
+    <ul class="wishlist">
+      {% for item in receiver_items %}
+        <li class="{{ 'claimed' if item.claimed_by else '' }}">
+          <form method="post" action="{{ url_for('claim_item', token=me.token, item_id=item.id) }}">
+            <button class="check-btn" title="{{ 'Bỏ đánh dấu' if item.claimed_by == me.id else 'Đánh dấu đã mua' }}">
+              {{ '✓' if item.claimed_by else '' }}
+            </button>
+          </form>
+          <div class="wishlist-main">
+            <div class="wishlist-title">
+              {{ item.title }}
+              {% if item.url %}<a href="{{ item.url }}" target="_blank" rel="noopener" class="mini-link">link ↗</a>{% endif %}
+            </div>
+            {% if item.note %}<div class="wishlist-note">{{ item.note }}</div>{% endif %}
+          </div>
+          {% if item.claimed_by and item.claimed_by != me.id %}
+            <span class="tag tag-muted">người khác đã mua</span>
+          {% elif item.claimed_by == me.id %}
+            <span class="tag tag-gold">bạn mua</span>
+          {% endif %}
+        </li>
+      {% endfor %}
+    </ul>
+  {% else %}
+    <p class="muted">{{ receiver.name }} chưa thêm món nào. Cứ chọn theo cảm nhận của bạn.</p>
+  {% endif %}
+</section>
+{% else %}
+<section class="panel empty-state">
+  <div class="empty-icon">⏳</div>
+  <h3>Chưa chia tên</h3>
+  <p class="muted">Người tổ chức chưa bấm chia. Quay lại sau, hoặc thêm wishlist của bạn trước đi.</p>
+</section>
+{% endif %}
+
+<section class="panel">
+  <h3>Wishlist của bạn</h3>
+  <p class="hint">Thêm món bạn muốn nhận. Người tặng bạn sẽ thấy danh sách này.</p>
+
+  {% if my_items %}
+    <ul class="wishlist">
+      {% for item in my_items %}
+        <li>
+          <div class="wishlist-main">
+            <div class="wishlist-title">
+              {{ item.title }}
+              {% if item.url %}<a href="{{ item.url }}" target="_blank" rel="noopener" class="mini-link">link ↗</a>{% endif %}
+            </div>
+            {% if item.note %}<div class="wishlist-note">{{ item.note }}</div>{% endif %}
+          </div>
+          {% if item.claimed_by %}<span class="tag tag-gold">đã có người mua</span>{% endif %}
+          <form method="post" action="{{ url_for('wishlist_delete', token=me.token, item_id=item.id) }}">
+            <button class="icon-btn">✕</button>
+          </form>
+        </li>
+      {% endfor %}
+    </ul>
+  {% endif %}
+
+  <form method="post" action="{{ url_for('wishlist_add', token=me.token) }}" class="stack-form">
+    <div class="row-2">
+      <label class="field"><span>Món quà *</span><input name="title" required placeholder="VD: Sách Atomic Habits"></label>
+      <label class="field"><span>Link shop</span><input name="url" placeholder="https://..."></label>
+    </div>
+    <label class="field"><span>Ghi chú</span><input name="note" placeholder="Size L, màu đen..."></label>
+    <button class="btn btn-ghost">+ Thêm vào wishlist</button>
+  </form>
+
+  <form method="post" action="{{ url_for('save_note', token=me.token) }}" class="stack-form" style="margin-top:16px;">
+    <label class="field">
+      <span>Ghi chú chung cho người tặng</span>
+      <textarea name="note" rows="2" placeholder="VD: Không dị ứng gì, thích màu tối, size áo M...">{{ me.wishlist_note }}</textarea>
+    </label>
+    <button class="btn btn-ghost btn-sm">Lưu ghi chú</button>
+  </form>
+</section>
+
+<section class="panel">
+  <h3>Link của bạn</h3>
+  <div class="copyline">
+    <input id="mine" readonly value="{{ base }}/p/{{ me.token }}">
+    <button class="btn btn-ghost btn-sm" data-copy="mine">Copy link cá nhân</button>
+  </div>
+  <div class="copyline">
+    <input id="wish" readonly value="{{ base }}/wish/{{ me.wishlist_slug }}">
+    <button class="btn btn-ghost btn-sm" data-copy="wish">Copy link wishlist</button>
+  </div>
+  <p class="hint">Link cá nhân mở được trang này. Link wishlist chỉ mở danh sách quà — chia sẻ thoải mái.</p>
+</section>
+
+{% endblock %}

@@ -1,0 +1,1006 @@
+#!/usr/bin/env python3
+# -*- coding: utf-8 -*-
+"""
+SantaDraw - Secret Santa Organizer (Flask + SQLite, no build step)
+
+Luồng nghiệp vụ (mirror từ mô hình party/participants/exclusions/draw/email):
+  1. Tạo party  ->  organizer tự tham gia, nhập danh sách người chơi
+  2. Cấu hình   ->  tên party, ngân sách, ngày, bật/tắt vào bằng link, loại trừ cặp
+  3. Chia tên   ->  derangement có ràng buộc (không tự bốc mình, không bốc người bị loại trừ)
+  4. Gửi mail   ->  SMTP Gmail, tiêu đề + nội dung template sửa được trong UI
+  5. Người chơi ->  link riêng xem người mình tặng, sửa wishlist, tick quà đã mua
+"""
+from __future__ import annotations
+
+import os
+import random
+import re
+import secrets
+import smtplib
+import sqlite3
+import sys
+from datetime import datetime
+from email.message import EmailMessage
+from email.utils import formataddr
+
+from flask import (Flask, abort, flash, g, jsonify, redirect, render_template,
+                   request, session, url_for)
+from jinja2 import Template
+from werkzeug.middleware.proxy_fix import ProxyFix
+from werkzeug.security import check_password_hash, generate_password_hash
+
+BASE_DIR = os.path.dirname(os.path.abspath(__file__))
+DB_PATH = os.environ.get("SANTA_DB", os.path.join(BASE_DIR, "santa.db"))
+APP_TITLE = "SantaDraw"
+
+sys.setrecursionlimit(20000)
+
+app = Flask(__name__)
+app.wsgi_app = ProxyFix(app.wsgi_app, x_for=1, x_proto=1, x_host=1)
+app.secret_key = os.environ.get("SANTA_SECRET", "sanTadraw-local-dev-secret")
+app.config["JSON_AS_ASCII"] = False
+
+
+# ---------------------------------------------------------------- database ---
+
+SCHEMA = """
+CREATE TABLE IF NOT EXISTS parties (
+    id              INTEGER PRIMARY KEY AUTOINCREMENT,
+    token           TEXT NOT NULL UNIQUE,
+    name            TEXT NOT NULL,
+    budget          TEXT NOT NULL DEFAULT '',
+    currency        TEXT NOT NULL DEFAULT 'VNĐ',
+    event_date      TEXT NOT NULL DEFAULT '',
+    note            TEXT NOT NULL DEFAULT '',
+    join_open       INTEGER NOT NULL DEFAULT 0,
+    drawn           INTEGER NOT NULL DEFAULT 0,
+    drawn_at        TEXT,
+    created_at      TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS participants (
+    id              INTEGER PRIMARY KEY AUTOINCREMENT,
+    party_id        INTEGER NOT NULL REFERENCES parties(id) ON DELETE CASCADE,
+    name            TEXT NOT NULL,
+    email           TEXT NOT NULL DEFAULT '',
+    token           TEXT NOT NULL UNIQUE,
+    wishlist_slug   TEXT NOT NULL UNIQUE,
+    is_organizer    INTEGER NOT NULL DEFAULT 0,
+    receiver_id     INTEGER REFERENCES participants(id) ON DELETE SET NULL,
+    wishlist_note   TEXT NOT NULL DEFAULT '',
+    created_at      TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS exclusions (
+    id              INTEGER PRIMARY KEY AUTOINCREMENT,
+    party_id        INTEGER NOT NULL REFERENCES parties(id) ON DELETE CASCADE,
+    a_id            INTEGER NOT NULL REFERENCES participants(id) ON DELETE CASCADE,
+    b_id            INTEGER NOT NULL REFERENCES participants(id) ON DELETE CASCADE
+);
+
+CREATE TABLE IF NOT EXISTS wishlist_items (
+    id              INTEGER PRIMARY KEY AUTOINCREMENT,
+    participant_id  INTEGER NOT NULL REFERENCES participants(id) ON DELETE CASCADE,
+    title           TEXT NOT NULL,
+    url             TEXT NOT NULL DEFAULT '',
+    note            TEXT NOT NULL DEFAULT '',
+    claimed_by      INTEGER REFERENCES participants(id) ON DELETE SET NULL,
+    created_at      TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS settings (
+    key             TEXT PRIMARY KEY,
+    value           TEXT NOT NULL DEFAULT ''
+);
+
+CREATE INDEX IF NOT EXISTS idx_participants_party ON participants(party_id);
+CREATE INDEX IF NOT EXISTS idx_wishlist_owner ON wishlist_items(participant_id);
+CREATE INDEX IF NOT EXISTS idx_exclusions_party ON exclusions(party_id);
+"""
+
+DEFAULT_SETTINGS = {
+    "smtp_host": "smtp.gmail.com",
+    "smtp_port": "587",
+    "smtp_encryption": "starttls",       # starttls | ssl | none
+    "smtp_user": "",
+    "smtp_password": "",
+    "smtp_from_name": "SantaDraw",
+    "smtp_from_email": "",
+    "email_subject": "🎁 {{ party_name }} — Bạn là Secret Santa của {{ receiver_name }}!",
+    "email_body": """<!doctype html>
+<html lang="vi"><body style="margin:0;padding:0;background:#0b0f19;font-family:'Segoe UI',Roboto,Helvetica,Arial,sans-serif;">
+  <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background:#0b0f19;padding:28px 12px;">
+    <tr><td align="center">
+      <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="max-width:560px;background:#141b2b;border:1px solid #25304a;border-radius:18px;overflow:hidden;">
+        <tr><td style="padding:26px 30px 8px 30px;">
+          <div style="font-size:12px;letter-spacing:2px;text-transform:uppercase;color:#7c8cb0;">{{ party_name }}</div>
+          <h1 style="margin:10px 0 0 0;font-size:24px;line-height:1.3;color:#f2f5ff;">Chào {{ giver_name }} 🎅</h1>
+        </td></tr>
+        <tr><td style="padding:14px 30px 0 30px;color:#b9c4dc;font-size:15px;line-height:1.65;">
+          <p style="margin:0 0 14px 0;">Tên đã được bốc. Bạn sẽ chuẩn bị quà cho:</p>
+          <div style="background:#1b2439;border:1px solid #2c3a5c;border-radius:14px;padding:18px 20px;margin:0 0 18px 0;">
+            <div style="font-size:26px;font-weight:700;color:#ffd166;">{{ receiver_name }}</div>
+            <div style="margin-top:6px;color:#8f9dbd;font-size:13px;">{{ budget_line }}</div>
+            <div style="margin-top:2px;color:#8f9dbd;font-size:13px;">{{ event_date_line }}</div>
+          </div>
+          <p style="margin:0 0 18px 0;">Xem wishlist của <strong style="color:#f2f5ff;">{{ receiver_name }}</strong> để chọn quà chuẩn hơn:</p>
+          <p style="margin:0 0 22px 0;">
+            <a href="{{ wishlist_url }}" style="display:inline-block;background:#e63946;color:#ffffff;text-decoration:none;font-weight:600;font-size:15px;padding:13px 24px;border-radius:10px;">Mở wishlist</a>
+          </p>
+          <p style="margin:0 0 8px 0;color:#8f9dbd;font-size:13px;">Trang cá nhân của bạn (xem lại người mình tặng, đánh dấu quà đã mua):</p>
+          <p style="margin:0 0 20px 0;"><a href="{{ personal_url }}" style="color:#7fb2ff;font-size:13px;">{{ personal_url }}</a></p>
+        </td></tr>
+        <tr><td style="padding:0 30px 26px 30px;color:#5f6c8a;font-size:12px;line-height:1.6;border-top:1px solid #25304a;">
+          <p style="margin:16px 0 0 0;">Giữ bí mật nhé — đừng để {{ receiver_name }} biết. Người tổ chức: {{ organizer_name }}.</p>
+          <p style="margin:10px 0 0 0;">Gửi tự động bởi {{ app_title }} · {{ year }}</p>
+        </td></tr>
+      </table>
+    </td></tr>
+  </table>
+</body></html>""",
+    "passcode_hash": "",
+}
+
+
+def db() -> sqlite3.Connection:
+    if "db" not in g:
+        g.db = sqlite3.connect(DB_PATH)
+        g.db.row_factory = sqlite3.Row
+        g.db.execute("PRAGMA foreign_keys = ON")
+    return g.db
+
+
+@app.teardown_appcontext
+def close_db(_exc):
+    conn = g.pop("db", None)
+    if conn is not None:
+        conn.close()
+
+
+def init_db() -> None:
+    conn = sqlite3.connect(DB_PATH)
+    conn.executescript(SCHEMA)
+    for key, value in DEFAULT_SETTINGS.items():
+        conn.execute("INSERT OR IGNORE INTO settings(key, value) VALUES (?, ?)", (key, value))
+    row = conn.execute("SELECT value FROM settings WHERE key='passcode_hash'").fetchone()
+    if not row or not row[0]:
+        seed = os.environ.get("SANTA_PASSCODE", "santa2025")
+        conn.execute("UPDATE settings SET value=? WHERE key='passcode_hash'",
+                     (generate_password_hash(seed),))
+    conn.commit()
+    conn.close()
+
+
+# ---------------------------------------------------------------- helpers ---
+
+def get_setting(key: str, default: str = "") -> str:
+    row = db().execute("SELECT value FROM settings WHERE key=?", (key,)).fetchone()
+    return row["value"] if row else default
+
+
+def set_setting(key: str, value: str) -> None:
+    db().execute("INSERT INTO settings(key, value) VALUES (?, ?) "
+                 "ON CONFLICT(key) DO UPDATE SET value=excluded.value", (key, str(value)))
+
+
+def new_token() -> str:
+    return secrets.token_urlsafe(18)
+
+
+def now_iso() -> str:
+    return datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+
+
+def clean_email(value: str) -> str:
+    value = (value or "").strip()
+    if not value:
+        return ""
+    # chấp nhận cả "Tên <mail@x>" nhưng lưu mail gọn
+    m = re.search(r"[^@\s<>]+@[^@\s<>]+\.[A-Za-z]{2,}", value)
+    return m.group(0) if m else value
+
+
+def is_email(value: str) -> bool:
+    return bool(re.fullmatch(r"[^@\s]+@[^@\s]+\.[A-Za-z]{2,}", value or ""))
+
+
+def party_by_token(token: str):
+    return db().execute("SELECT * FROM parties WHERE token=?", (token,)).fetchone()
+
+
+def party_or_404(token: str):
+    party = party_by_token(token)
+    if party is None:
+        abort(404)
+    return party
+
+
+def participants_of(party_id: int):
+    return db().execute(
+        "SELECT * FROM participants WHERE party_id=? ORDER BY is_organizer DESC, id ASC",
+        (party_id,)).fetchall()
+
+
+def participant_by_token(token: str):
+    return db().execute("SELECT * FROM participants WHERE token=?", (token,)).fetchone()
+
+
+def participant_or_404(token: str):
+    p = participant_by_token(token)
+    if p is None:
+        abort(404)
+    return p
+
+
+def exclusions_of(party_id: int):
+    return db().execute(
+        "SELECT e.*, a.name AS a_name, b.name AS b_name "
+        "FROM exclusions e "
+        "JOIN participants a ON a.id = e.a_id "
+        "JOIN participants b ON b.id = e.b_id "
+        "WHERE e.party_id=? ORDER BY e.id", (party_id,)).fetchall()
+
+
+def assignments_of(party_id: int):
+    rows = db().execute(
+        "SELECT g.id AS giver_id, g.name AS giver, g.email AS giver_email, "
+        "       r.id AS receiver_id, r.name AS receiver "
+        "FROM participants g JOIN participants r ON r.id = g.receiver_id "
+        "WHERE g.party_id=? ORDER BY g.name COLLATE NOCASE", (party_id,)).fetchall()
+    return rows
+
+
+def first_participant(party_id: int):
+    return db().execute(
+        "SELECT * FROM participants WHERE party_id=? ORDER BY is_organizer DESC, id ASC LIMIT 1",
+        (party_id,)).fetchone()
+
+
+def party_stats(party) -> dict:
+    pid = party["id"]
+    people = participants_of(pid)
+    with_email = sum(1 for p in people if p["email"])
+    done = sum(1 for p in people if p["receiver_id"])
+    excl = db().execute("SELECT COUNT(*) c FROM exclusions WHERE party_id=?", (pid,)).fetchone()["c"]
+    return {"total": len(people), "with_email": with_email, "assigned": done,
+            "exclusions": excl, "no_email": len(people) - with_email}
+
+
+# ------------------------------------------------------------ draw engine ---
+
+class DrawError(Exception):
+    pass
+
+
+def _search(givers, options, used, out, rng):
+    if not givers:
+        return True
+    pick_giver = None
+    pick_cands = None
+    for g in givers:
+        cands = [r for r in options[g] if r not in used]
+        if not cands:
+            return False
+        if pick_cands is None or len(cands) < len(pick_cands):
+            pick_giver, pick_cands = g, cands
+            if len(cands) == 1:
+                break
+    rest = [x for x in givers if x != pick_giver]
+    rng.shuffle(pick_cands)
+    for receiver in pick_cands:
+        used.add(receiver)
+        out[pick_giver] = receiver
+        if _search(rest, options, used, out, rng):
+            return True
+        used.discard(receiver)
+        out.pop(pick_giver, None)
+    return False
+
+
+def build_assignment(ids, forbidden_pairs, rng=None):
+    """Derangement có ràng buộc: mỗi người tặng đúng 1 người, không tự bốc mình,
+    không bốc người nằm trong cặp loại trừ (đối xứng hai chiều)."""
+    rng = rng or random.SystemRandom()
+    ids = list(ids)
+    n = len(ids)
+    if n < 3:
+        raise DrawError("Cần ít nhất 3 người mới chia tên được.")
+    forbidden = set()
+    for a, b in forbidden_pairs:
+        forbidden.add((a, b))
+        forbidden.add((b, a))
+    options = {}
+    for giver in ids:
+        allowed = [r for r in ids if r != giver and (giver, r) not in forbidden]
+        if not allowed:
+            raise DrawError("Có người bị loại trừ với tất cả những người còn lại — nới bớt loại trừ đi.")
+        options[giver] = allowed
+    result = {}
+    if _search(list(ids), options, set(), result, rng) and len(result) == n:
+        return result
+    raise DrawError("Không tìm được cách chia tên thỏa mọi ràng buộc. Bớt vài cặp loại trừ rồi thử lại.")
+
+
+def run_draw(party) -> dict:
+    rows = participants_of(party["id"])
+    ids = [r["id"] for r in rows]
+    pairs = [(e["a_id"], e["b_id"]) for e in exclusions_of(party["id"])]
+    assignment = build_assignment(ids, pairs, random.SystemRandom())
+    conn = db()
+    conn.execute("UPDATE participants SET receiver_id=NULL WHERE party_id=?", (party["id"],))
+    for giver, receiver in assignment.items():
+        conn.execute("UPDATE participants SET receiver_id=? WHERE id=?", (receiver, giver))
+    conn.execute("UPDATE parties SET drawn=1, drawn_at=? WHERE id=?", (now_iso(), party["id"]))
+    conn.commit()
+    return assignment
+
+
+# ---------------------------------------------------------------- emailing ---
+
+PLACEHOLDER_DOC = [
+    ("{{ giver_name }}", "Tên người nhận mail (người đi tặng quà)"),
+    ("{{ receiver_name }}", "Tên người mà họ phải tặng quà"),
+    ("{{ party_name }}", "Tên party"),
+    ("{{ organizer_name }}", "Tên người tổ chức"),
+    ("{{ budget_line }}", "Câu ngân sách, vd: Ngân sách gợi ý: 200.000 VNĐ"),
+    ("{{ event_date_line }}", "Câu ngày tổ chức"),
+    ("{{ wishlist_url }}", "Link wishlist của người được tặng"),
+    ("{{ personal_url }}", "Link trang cá nhân của người nhận mail"),
+    ("{{ party_url }}", "Link trang quản lý party"),
+    ("{{ year }}", "Năm hiện tại"),
+    ("{{ app_title }}", "Tên ứng dụng"),
+]
+
+
+def email_context(party, giver, receiver, base_url: str) -> dict:
+    conn = db()
+    org = conn.execute(
+        "SELECT name FROM participants WHERE party_id=? AND is_organizer=1 LIMIT 1",
+        (party["id"],)).fetchone()
+    budget = (party["budget"] or "").strip()
+    budget_line = f"Ngân sách gợi ý: {budget} {party['currency']}".strip() if budget else "Ngân sách: tự do — miễn là có tâm."
+    date_raw = (party["event_date"] or "").strip()
+    if date_raw:
+        try:
+            d = datetime.strptime(date_raw, "%Y-%m-%d")
+            event_date_line = f"Ngày trao quà: {d.strftime('%d/%m/%Y')}"
+        except ValueError:
+            event_date_line = f"Ngày trao quà: {date_raw}"
+    else:
+        event_date_line = "Ngày trao quà: chưa chốt"
+    return {
+        "app_title": APP_TITLE,
+        "party_name": party["name"],
+        "organizer_name": org["name"] if org else "—",
+        "giver_name": giver["name"],
+        "receiver_name": receiver["name"] if receiver else "—",
+        "budget_line": budget_line,
+        "event_date_line": event_date_line,
+        "wishlist_url": f"{base_url}/wish/{receiver['wishlist_slug']}" if receiver else base_url,
+        "personal_url": f"{base_url}/p/{giver['token']}",
+        "party_url": f"{base_url}/party/{party['token']}",
+        "year": datetime.now().year,
+    }
+
+
+def render_template_string_safe(text: str, ctx: dict) -> str:
+    try:
+        return Template(text).render(**ctx)
+    except Exception as exc:  # template người dùng gõ sai -> báo lỗi rõ ràng
+        raise DrawError(f"Template lỗi cú pháp: {exc}") from exc
+
+
+def invalidate_draw(party_id: int) -> None:
+    db().execute("UPDATE participants SET receiver_id=NULL WHERE party_id=?", (party_id,))
+    db().execute("UPDATE parties SET drawn=0, drawn_at=NULL WHERE id=?", (party_id,))
+
+
+def clean_url(value: str) -> str:
+    value = (value or "").strip()
+    if not value:
+        return ""
+    if re.match(r"^https?://", value, re.IGNORECASE):
+        return value
+    return ""
+
+
+def smtp_ready() -> tuple[bool, str]:
+    host = get_setting("smtp_host").strip()
+    user = get_setting("smtp_user").strip()
+    password = get_setting("smtp_password")
+    if not host:
+        return False, "Chưa cấu hình SMTP host."
+    if not user:
+        return False, "Chưa cấu hình tài khoản Gmail gửi."
+    if not password:
+        return False, "Chưa có App Password. Vào Cài đặt để nhập."
+    return True, ""
+
+
+def send_mail(to_email: str, subject: str, html_body: str) -> tuple[bool, str]:
+    ok, reason = smtp_ready()
+    if not ok:
+        return False, reason
+    host = get_setting("smtp_host").strip()
+    try:
+        port = int(get_setting("smtp_port").strip() or 587)
+    except ValueError:
+        return False, "SMTP port không hợp lệ."
+    mode = get_setting("smtp_encryption").strip().lower()
+    user = get_setting("smtp_user").strip()
+    password = get_setting("smtp_password")
+    from_email = (get_setting("smtp_from_email").strip() or user)
+    from_name = get_setting("smtp_from_name").strip() or APP_TITLE
+
+    msg = EmailMessage()
+    msg["Subject"] = subject
+    msg["From"] = formataddr((from_name, from_email))
+    msg["To"] = to_email
+    msg.set_content(re.sub(r"<[^>]+>", " ", html_body)[:4000])
+    msg.add_alternative(html_body, subtype="html")
+
+    try:
+        if mode == "ssl":
+            server = smtplib.SMTP_SSL(host, port, timeout=25)
+        else:
+            server = smtplib.SMTP(host, port, timeout=25)
+            if mode == "starttls":
+                server.starttls()
+        with server:
+            server.login(user, password)
+            server.send_message(msg)
+        return True, ""
+    except Exception as exc:
+        return False, f"{type(exc).__name__}: {exc}"
+
+
+def base_url() -> str:
+    return request.url_root.rstrip("/")
+
+
+def require_settings_unlocked() -> bool:
+    return bool(session.get("settings_ok"))
+
+
+# ------------------------------------------------------------------ routes ---
+
+@app.context_processor
+def inject_globals():
+    return {"app_title": APP_TITLE, "year": datetime.now().year, "settings_unlocked": require_settings_unlocked()}
+
+
+@app.get("/")
+def index():
+    return render_template("index.html")
+
+
+@app.get("/create")
+def create_page():
+    return render_template("create.html")
+
+
+@app.post("/create")
+def create_submit():
+    name = (request.form.get("party_name") or "").strip()
+    organizer = (request.form.get("organizer_name") or "").strip()
+    org_email = clean_email(request.form.get("organizer_email"))
+    budget = (request.form.get("budget") or "").strip()
+    currency = (request.form.get("currency") or "VNĐ").strip()
+    event_date = (request.form.get("event_date") or "").strip()
+    note = (request.form.get("note") or "").strip()
+    join_open = 1 if request.form.get("join_open") else 0
+
+    names = request.form.getlist("p_name[]")
+    emails = request.form.getlist("p_email[]")
+
+    if not name:
+        name = "Secret Santa"
+    if not organizer:
+        flash("Cần tên người tổ chức.", "error")
+        return redirect(url_for("create_page"))
+
+    people = [(organizer, org_email)]
+    seen = {organizer.lower()}
+    for raw_name, raw_email in zip(names, emails):
+        nm = (raw_name or "").strip()
+        if not nm:
+            continue
+        key = nm.lower()
+        if key in seen:
+            continue
+        seen.add(key)
+        people.append((nm, clean_email(raw_email)))
+
+    if len(people) < 3:
+        flash("Cần ít nhất 3 người mới chơi được.", "error")
+        return redirect(url_for("create_page"))
+
+    conn = db()
+    token = new_token()
+    cur = conn.execute(
+        "INSERT INTO parties(token, name, budget, currency, event_date, note, join_open, created_at) "
+        "VALUES (?,?,?,?,?,?,?,?)",
+        (token, name, budget, currency, event_date, note, join_open, now_iso()))
+    party_id = cur.lastrowid
+    for i, (nm, em) in enumerate(people):
+        conn.execute(
+            "INSERT INTO participants(party_id, name, email, token, wishlist_slug, is_organizer, created_at) "
+            "VALUES (?,?,?,?,?,?,?)",
+            (party_id, nm, em, new_token(), new_token(), 1 if i == 0 else 0, now_iso()))
+    conn.commit()
+    return redirect(url_for("admin", token=token, fresh=1))
+
+
+@app.get("/party/<token>")
+def admin(token):
+    party = party_or_404(token)
+    rows = participants_of(party["id"])
+    return render_template(
+        "admin.html",
+        party=party,
+        participants=rows,
+        exclusions=exclusions_of(party["id"]),
+        assignments=assignments_of(party["id"]) if party["drawn"] else [],
+        stats=party_stats(party),
+        fresh=request.args.get("fresh"),
+        smtp_ok=smtp_ready(),
+        base=base_url(),
+    )
+
+
+@app.post("/party/<token>/settings")
+def admin_settings(token):
+    party = party_or_404(token)
+    db().execute(
+        "UPDATE parties SET name=?, budget=?, currency=?, event_date=?, note=?, join_open=? WHERE id=?",
+        ((request.form.get("party_name") or party["name"]).strip(),
+         (request.form.get("budget") or "").strip(),
+         (request.form.get("currency") or party["currency"]).strip(),
+         (request.form.get("event_date") or "").strip(),
+         (request.form.get("note") or "").strip(),
+         1 if request.form.get("join_open") else 0,
+         party["id"]))
+    db().commit()
+    flash("Đã lưu thông tin party.", "ok")
+    return redirect(url_for("admin", token=token))
+
+
+@app.post("/party/<token>/participants")
+def add_participant(token):
+    party = party_or_404(token)
+    nm = (request.form.get("name") or "").strip()
+    em = clean_email(request.form.get("email"))
+    if not nm:
+        flash("Tên không được để trống.", "error")
+        return redirect(url_for("admin", token=token))
+    exists = db().execute(
+        "SELECT 1 FROM participants WHERE party_id=? AND lower(name)=lower(?)",
+        (party["id"], nm)).fetchone()
+    if exists:
+        flash(f"'{nm}' đã có trong party.", "error")
+        return redirect(url_for("admin", token=token))
+    db().execute(
+        "INSERT INTO participants(party_id, name, email, token, wishlist_slug, is_organizer, created_at) "
+        "VALUES (?,?,?,?,?,0,?)",
+        (party["id"], nm, em, new_token(), new_token(), now_iso()))
+    if party["drawn"]:
+        invalidate_draw(party["id"])
+        flash("Đã thêm người — cần chia tên lại.", "warn")
+    else:
+        flash(f"Đã thêm {nm}.", "ok")
+    db().commit()
+    return redirect(url_for("admin", token=token))
+
+
+@app.post("/party/<token>/participants/<int:pid>/delete")
+def delete_participant(token, pid):
+    party = party_or_404(token)
+    row = db().execute("SELECT * FROM participants WHERE id=? AND party_id=?", (pid, party["id"])).fetchone()
+    if row is None:
+        abort(404)
+    db().execute("DELETE FROM participants WHERE id=?", (pid,))
+    invalidate_draw(party["id"])
+    db().commit()
+    flash(f"Đã xoá {row['name']}.", "ok")
+    return redirect(url_for("admin", token=token))
+
+
+@app.post("/party/<token>/exclusions")
+def add_exclusion(token):
+    party = party_or_404(token)
+
+    def resolve(value: str):
+        value = (value or "").strip()
+        if not value:
+            return None
+        if value.isdigit():
+            return db().execute("SELECT * FROM participants WHERE id=? AND party_id=?",
+                                (int(value), party["id"])).fetchone()
+        return db().execute("SELECT * FROM participants WHERE party_id=? AND lower(name)=lower(?)",
+                            (party["id"], value)).fetchone()
+
+    a = resolve(request.form.get("a"))
+    b = resolve(request.form.get("b"))
+    if not a or not b:
+        flash("Chọn đủ hai người để loại trừ.", "error")
+    elif a["id"] == b["id"]:
+        flash("Một người không thể loại trừ chính mình.", "error")
+    else:
+        dup = db().execute(
+            "SELECT 1 FROM exclusions WHERE party_id=? AND ((a_id=? AND b_id=?) OR (a_id=? AND b_id=?))",
+            (party["id"], a["id"], b["id"], b["id"], a["id"])).fetchone()
+        if dup:
+            flash("Cặp này đã bị loại trừ rồi.", "error")
+        else:
+            db().execute("INSERT INTO exclusions(party_id, a_id, b_id) VALUES (?,?,?)",
+                         (party["id"], a["id"], b["id"]))
+            invalidate_draw(party["id"])
+            db().commit()
+            flash(f"Đã loại trừ {a['name']} ↔ {b['name']}.", "ok")
+    return redirect(url_for("admin", token=token))
+
+
+@app.post("/party/<token>/exclusions/<int:eid>/delete")
+def delete_exclusion(token, eid):
+    party = party_or_404(token)
+    db().execute("DELETE FROM exclusions WHERE id=? AND party_id=?", (eid, party["id"]))
+    invalidate_draw(party["id"])
+    db().commit()
+    return redirect(url_for("admin", token=token))
+
+
+@app.post("/party/<token>/draw")
+def do_draw(token):
+    party = party_or_404(token)
+    try:
+        run_draw(party)
+    except DrawError as exc:
+        flash(str(exc), "error")
+        return redirect(url_for("admin", token=token))
+    flash("Đã chia tên xong. Giờ gửi mail cho từng người.", "ok")
+    return redirect(url_for("admin", token=token))
+
+
+@app.post("/party/<token>/reset")
+def reset_draw(token):
+    party = party_or_404(token)
+    invalidate_draw(party["id"])
+    db().commit()
+    flash("Đã xoá kết quả chia tên.", "warn")
+    return redirect(url_for("admin", token=token))
+
+
+@app.get("/party/<token>/email")
+def email_composer(token):
+    party = party_or_404(token)
+    rows = participants_of(party["id"])
+    sample_giver = next((r for r in rows if r["receiver_id"]), rows[0] if rows else None)
+    receiver = None
+    if sample_giver and sample_giver["receiver_id"]:
+        receiver = db().execute("SELECT * FROM participants WHERE id=?",
+                                (sample_giver["receiver_id"],)).fetchone()
+    ctx = email_context(party, sample_giver, receiver, base_url()) if sample_giver else {}
+    subject_tpl = get_setting("email_subject")
+    body_tpl = get_setting("email_body")
+    preview_subject = ""
+    preview_body = ""
+    if ctx:
+        try:
+            preview_subject = render_template_string_safe(subject_tpl, ctx)
+            preview_body = render_template_string_safe(body_tpl, ctx)
+        except DrawError as exc:
+            preview_subject = f"⚠ {exc}"
+            preview_body = f"<p style='color:#ff6b6b;font-family:sans-serif;padding:16px;'>{exc}</p>"
+            flash(str(exc), "error")
+    return render_template(
+        "email.html",
+        party=party,
+        participants=rows,
+        subject=subject_tpl,
+        body=body_tpl,
+        placeholders=PLACEHOLDER_DOC,
+        preview_subject=preview_subject,
+        preview_body=preview_body,
+        smtp_ok=smtp_ready(),
+        base=base_url(),
+    )
+
+
+@app.post("/party/<token>/email/save")
+def email_save(token):
+    party_or_404(token)
+    set_setting("email_subject", request.form.get("subject") or "")
+    set_setting("email_body", request.form.get("body") or "")
+    db().commit()
+    flash("Đã lưu template mail.", "ok")
+    return redirect(url_for("email_composer", token=token))
+
+
+@app.post("/party/<token>/email/preview")
+def email_preview(token):
+    party = party_or_404(token)
+    rows = participants_of(party["id"])
+    giver = next((r for r in rows if r["receiver_id"]), rows[0] if rows else None)
+    receiver = db().execute("SELECT * FROM participants WHERE id=?",
+                            (giver["receiver_id"],)).fetchone() if giver and giver["receiver_id"] else None
+    if not giver:
+        return jsonify({"ok": False, "error": "Chưa có người tham gia."}), 400
+    ctx = email_context(party, giver, receiver, base_url())
+    try:
+        subject = render_template_string_safe(request.form.get("subject") or "", ctx)
+        body = render_template_string_safe(request.form.get("body") or "", ctx)
+    except DrawError as exc:
+        return jsonify({"ok": False, "error": str(exc)}), 400
+    return jsonify({"ok": True, "subject": subject, "body": body})
+
+
+@app.post("/party/<token>/email/send")
+def email_send(token):
+    party = party_or_404(token)
+    if not party["drawn"]:
+        flash("Chưa chia tên thì chưa gửi được.", "error")
+        return redirect(url_for("admin", token=token))
+    target = request.form.get("participant_id")
+    rows = participants_of(party["id"])
+    if target and target != "all":
+        rows = [r for r in rows if str(r["id"]) == str(target)]
+    subject_tpl = get_setting("email_subject")
+    body_tpl = get_setting("email_body")
+    sent = failed = skipped = 0
+    errors = []
+    for giver in rows:
+        if not giver["receiver_id"]:
+            skipped += 1
+            continue
+        if not giver["email"]:
+            skipped += 1
+            continue
+        receiver = db().execute("SELECT * FROM participants WHERE id=?", (giver["receiver_id"],)).fetchone()
+        ctx = email_context(party, giver, receiver, base_url())
+        try:
+            subject = render_template_string_safe(subject_tpl, ctx)
+            body = render_template_string_safe(body_tpl, ctx)
+        except DrawError as exc:
+            failed += 1
+            errors.append(f"{giver['name']}: {exc}")
+            continue
+        ok, err = send_mail(giver["email"], subject, body)
+        if ok:
+            sent += 1
+        else:
+            failed += 1
+            errors.append(f"{giver['name']} <{giver['email']}>: {err}")
+    msg = f"Gửi xong: {sent} thành công"
+    if failed:
+        msg += f", {failed} lỗi"
+    if skipped:
+        msg += f", {skipped} bỏ qua (thiếu mail/chưa chia)"
+    flash(msg + ((" — " + " | ".join(errors[:3])) if errors else ""), "ok" if not failed else "warn")
+    return redirect(url_for("admin", token=token))
+
+
+@app.post("/party/<token>/email/test")
+def email_test(token):
+    party = party_or_404(token)
+    to = clean_email(request.form.get("to_email"))
+    if not is_email(to):
+        flash("Nhập địa chỉ mail hợp lệ để test.", "error")
+        return redirect(url_for("email_composer", token=token))
+    rows = participants_of(party["id"])
+    giver = next((r for r in rows if r["receiver_id"]), rows[0] if rows else None)
+    if giver is None:
+        flash("Chưa có người tham gia.", "error")
+        return redirect(url_for("email_composer", token=token))
+    receiver = db().execute("SELECT * FROM participants WHERE id=?",
+                            (giver["receiver_id"],)).fetchone() if giver["receiver_id"] else giver
+    ctx = email_context(party, giver, receiver, base_url())
+    try:
+        subject = render_template_string_safe(request.form.get("subject") or get_setting("email_subject"), ctx)
+        body = render_template_string_safe(request.form.get("body") or get_setting("email_body"), ctx)
+    except DrawError as exc:
+        flash(str(exc), "error")
+        return redirect(url_for("email_composer", token=token))
+    ok, err = send_mail(to, "[TEST] " + subject, body)
+    flash("Mail test đã gửi tới " + to if ok else "Gửi test lỗi: " + err, "ok" if ok else "error")
+    return redirect(url_for("email_composer", token=token))
+
+
+@app.get("/join/<token>")
+def join_page(token):
+    party = party_or_404(token)
+    if not party["join_open"]:
+        return render_template("join.html", party=party, closed=True), 403
+    return render_template("join.html", party=party, closed=False)
+
+
+@app.post("/join/<token>")
+def join_submit(token):
+    party = party_or_404(token)
+    if not party["join_open"]:
+        abort(403)
+    nm = (request.form.get("name") or "").strip()
+    em = clean_email(request.form.get("email"))
+    if not nm:
+        flash("Nhập tên đã.", "error")
+        return redirect(url_for("join_page", token=token))
+    exists = db().execute("SELECT 1 FROM participants WHERE party_id=? AND lower(name)=lower(?)",
+                          (party["id"], nm)).fetchone()
+    if exists:
+        flash("Tên này đã có trong party. Nếu là bạn, hãy mở bằng link cá nhân riêng hoặc nhờ host gửi lại.", "error")
+        return redirect(url_for("join_page", token=token))
+    p_token, w_slug = new_token(), new_token()
+    db().execute(
+        "INSERT INTO participants(party_id, name, email, token, wishlist_slug, is_organizer, created_at) "
+        "VALUES (?,?,?,?,?,0,?)",
+        (party["id"], nm, em, p_token, w_slug, now_iso()))
+    invalidate_draw(party["id"])
+    db().commit()
+    return redirect(url_for("participant", token=p_token))
+
+
+@app.get("/p/<token>")
+def participant(token):
+    me = participant_or_404(token)
+    party = db().execute("SELECT * FROM parties WHERE id=?", (me["party_id"],)).fetchone()
+    receiver = None
+    if party["drawn"] and me["receiver_id"]:
+        receiver = db().execute("SELECT * FROM participants WHERE id=?", (me["receiver_id"],)).fetchone()
+    receiver_items = []
+    if receiver:
+        receiver_items = db().execute(
+            "SELECT * FROM wishlist_items WHERE participant_id=? ORDER BY id", (receiver["id"],)).fetchall()
+    my_items = db().execute(
+        "SELECT * FROM wishlist_items WHERE participant_id=? ORDER BY id", (me["id"],)).fetchall()
+    return render_template(
+        "participant.html",
+        party=party, me=me, receiver=receiver,
+        receiver_items=receiver_items, my_items=my_items,
+        base=base_url(),
+    )
+
+
+@app.post("/p/<token>/wishlist")
+def wishlist_add(token):
+    me = participant_or_404(token)
+    title = (request.form.get("title") or "").strip()
+    if not title:
+        flash("Nhập tên món quà đã.", "error")
+        return redirect(url_for("participant", token=token))
+    raw_url = (request.form.get("url") or "").strip()
+    safe_url = clean_url(raw_url)
+    if raw_url and not safe_url:
+        flash("Link shop phải bắt đầu bằng http:// hoặc https://.", "error")
+        return redirect(url_for("participant", token=token))
+    db().execute(
+        "INSERT INTO wishlist_items(participant_id, title, url, note, created_at) VALUES (?,?,?,?,?)",
+        (me["id"], title, safe_url,
+         (request.form.get("note") or "").strip(), now_iso()))
+    db().commit()
+    return redirect(url_for("participant", token=token))
+
+
+@app.post("/p/<token>/wishlist/<int:item_id>/delete")
+def wishlist_delete(token, item_id):
+    me = participant_or_404(token)
+    db().execute("DELETE FROM wishlist_items WHERE id=? AND participant_id=?", (item_id, me["id"]))
+    db().commit()
+    return redirect(url_for("participant", token=token))
+
+
+@app.post("/p/<token>/claim/<int:item_id>")
+def claim_item(token, item_id):
+    me = participant_or_404(token)
+    party = db().execute("SELECT * FROM parties WHERE id=?", (me["party_id"],)).fetchone()
+    item = db().execute("SELECT * FROM wishlist_items WHERE id=?", (item_id,)).fetchone()
+    if item is None:
+        abort(404)
+    if not party["drawn"] or me["receiver_id"] != item["participant_id"]:
+        abort(403)
+    if item["claimed_by"] and item["claimed_by"] != me["id"]:
+        flash("Món này đã có người khác đánh dấu mua.", "warn")
+        return redirect(url_for("participant", token=token))
+    new_value = None if item["claimed_by"] == me["id"] else me["id"]
+    db().execute("UPDATE wishlist_items SET claimed_by=? WHERE id=?", (new_value, item_id))
+    db().commit()
+    return redirect(url_for("participant", token=token))
+
+
+@app.post("/p/<token>/note")
+def save_note(token):
+    me = participant_or_404(token)
+    db().execute("UPDATE participants SET wishlist_note=? WHERE id=?",
+                 ((request.form.get("note") or "").strip(), me["id"]))
+    db().commit()
+    flash("Đã lưu ghi chú wishlist.", "ok")
+    return redirect(url_for("participant", token=token))
+
+
+@app.get("/wish/<slug>")
+def public_wishlist(slug):
+    owner = db().execute("SELECT * FROM participants WHERE wishlist_slug=?", (slug,)).fetchone()
+    if owner is None:
+        abort(404)
+    party = db().execute("SELECT * FROM parties WHERE id=?", (owner["party_id"],)).fetchone()
+    items = db().execute("SELECT * FROM wishlist_items WHERE participant_id=? ORDER BY id",
+                         (owner["id"],)).fetchall()
+    return render_template("wishlist.html", party=party, owner=owner, items=items)
+
+
+# ---------------------------------------------------------------- settings ---
+
+@app.get("/settings")
+def settings_page():
+    if not require_settings_unlocked():
+        return render_template("settings.html", locked=True)
+    return render_template(
+        "settings.html", locked=False,
+        config={k: get_setting(k) for k in DEFAULT_SETTINGS if k != "passcode_hash"},
+        smtp_ok=smtp_ready())
+
+
+@app.post("/settings/login")
+def settings_login():
+    code = request.form.get("passcode") or ""
+    stored = get_setting("passcode_hash")
+    if stored and check_password_hash(stored, code):
+        session["settings_ok"] = True
+        flash("Đã mở khoá cài đặt.", "ok")
+    else:
+        flash("Sai mật khẩu cài đặt.", "error")
+    return redirect(url_for("settings_page"))
+
+
+@app.post("/settings/logout")
+def settings_logout():
+    session.pop("settings_ok", None)
+    return redirect(url_for("settings_page"))
+
+
+@app.post("/settings")
+def settings_save():
+    if not require_settings_unlocked():
+        abort(403)
+    for key in ("smtp_host", "smtp_port", "smtp_encryption", "smtp_user",
+                "smtp_from_name", "smtp_from_email"):
+        set_setting(key, (request.form.get(key) or "").strip())
+    pw = request.form.get("smtp_password") or ""
+    if pw and pw != "********":
+        set_setting("smtp_password", pw)
+    new_pass = (request.form.get("new_passcode") or "").strip()
+    if new_pass:
+        set_setting("passcode_hash", generate_password_hash(new_pass))
+    db().commit()
+    flash("Đã lưu cấu hình.", "ok")
+    return redirect(url_for("settings_page"))
+
+
+@app.post("/settings/test-smtp")
+def settings_test_smtp():
+    if not require_settings_unlocked():
+        abort(403)
+    to = clean_email(request.form.get("to_email"))
+    if not is_email(to):
+        flash("Nhập mail nhận test.", "error")
+        return redirect(url_for("settings_page"))
+    ok, err = send_mail(to, f"[{APP_TITLE}] Test SMTP", "<p>SMTP hoạt động. 🎄</p>")
+    flash("SMTP OK — mail test đã gửi." if ok else "SMTP lỗi: " + err, "ok" if ok else "error")
+    return redirect(url_for("settings_page"))
+
+
+@app.get("/health")
+def health():
+    return jsonify({"ok": True, "app": APP_TITLE, "db": os.path.basename(DB_PATH)})
+
+
+@app.errorhandler(404)
+def not_found(_e):
+    return render_template("404.html"), 404
+
+
+init_db()
+
+
+if __name__ == "__main__":
+    port = int(os.environ.get("SANTA_PORT", "5000"))
+    print(f"  {APP_TITLE} -> http://127.0.0.1:{port}")
+    app.run(host=os.environ.get("SANTA_HOST", "127.0.0.1"), port=port, debug=False)
