@@ -1,0 +1,71 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 260 270" fill="none">
+  <!-- Glass Dome Back Glow -->
+  <circle cx="130" cy="108" r="88" fill="#F65B72" opacity="0.16"/>
+  <circle cx="130" cy="108" r="82" fill="#FDF6E9" stroke="#FFFBF2" stroke-width="5"/>
+  <!-- Clip inside globe -->
+  <defs>
+    <clipPath id="globeClip">
+      <circle cx="130" cy="108" r="79"/>
+    </clipPath>
+  </defs>
+  <g clip-path="url(#globeClip)">
+    <!-- Sky inside globe -->
+    <rect x="46" y="24" width="168" height="168" fill="#FCE5DC"/>
+    <!-- Twinkling stars inside globe -->
+    <path d="M84 54 L86 60 L92 62 L86 64 L84 70 L82 64 L76 62 L82 60 Z" fill="#E8AD42"/>
+    <path d="M174 48 L175.5 52.5 L180 54 L175.5 55.5 L174 60 L172.5 55.5 L168 54 L172.5 52.5 Z" fill="#E8AD42"/>
+    <circle cx="105" cy="46" r="2.5" fill="#FFFBF2"/>
+    <circle cx="155" cy="64" r="2" fill="#FFFBF2"/>
+    <circle cx="72" cy="86" r="2" fill="#FFFBF2"/>
+    <!-- Pine trees left & right -->
+    <polygon points="88,68 62,146 114,146" fill="#0D4A34"/>
+    <polygon points="88,68 78,94 98,94" fill="#FFFBF2"/>
+    <polygon points="172,78 148,146 196,146" fill="#136346"/>
+    <polygon points="172,78 164,98 180,98" fill="#FFFBF2"/>
+    <polygon points="68,98 48,150 88,150" fill="#093625"/>
+    <polygon points="190,100 172,150 208,150" fill="#0D4A34"/>
+    <!-- Chimney smoke -->
+    <path d="M150 92 C148 80, 159 76, 156 64 C154 56, 162 50, 158 43" stroke="#FFFBF2" stroke-width="6" stroke-linecap="round" opacity="0.9"/>
+    <!-- Cozy Red Cabin -->
+    <rect x="145" y="92" width="10" height="20" rx="2" fill="#A31420"/>
+    <rect x="102" y="114" width="56" height="42" fill="#C81E2B"/>
+    <polygon points="130,88 94,118 166,118" fill="#A31420"/>
+    <!-- Snow on roof -->
+    <path d="M92 117 L130 85 L168 117" stroke="#FFFBF2" stroke-width="7" stroke-linecap="round" stroke-linejoin="round"/>
+    <!-- Door & Warm Golden Windows -->
+    <rect x="123" y="133" width="14" height="23" rx="7" fill="#0D4A34"/>
+    <rect x="108" y="124" width="11" height="12" rx="2" fill="#F7CE68"/>
+    <line x1="113.5" y1="124" x2="113.5" y2="136" stroke="#A31420" stroke-width="1.2"/>
+    <line x1="108" y1="130" x2="119" y2="130" stroke="#A31420" stroke-width="1.2"/>
+    <rect x="141" y="124" width="11" height="12" rx="2" fill="#F7CE68"/>
+    <line x1="146.5" y1="124" x2="146.5" y2="136" stroke="#A31420" stroke-width="1.2"/>
+    <line x1="141" y1="130" x2="152" y2="130" stroke="#A31420" stroke-width="1.2"/>
+    <rect x="125" y="102" width="10" height="10" rx="2" fill="#F7CE68"/>
+    <!-- Snow drift ground -->
+    <path d="M46 154 Q90 142 130 152 T214 150 L214 195 L46 195 Z" fill="#FFFBF2"/>
+  </g>
+  <!-- Glass highlight -->
+  <path d="M74 68 A68 68 0 0 1 118 38" stroke="#FFFFFF" stroke-width="5" stroke-linecap="round" opacity="0.7"/>
+  <!-- Geometric Faceted Base (Mid-Century style) -->
+  <rect x="74" y="182" width="112" height="12" rx="6" fill="#A31420"/>
+  <polygon points="82,194 178,194 192,238 68,238" fill="#C81E2B"/>
+  <!-- Facet triangles -->
+  <polygon points="82,194 108,194 95,216" fill="#F65B72"/>
+  <polygon points="108,194 130,216 95,216" fill="#E8AD42"/>
+  <polygon points="108,194 152,194 130,216" fill="#F65B72"/>
+  <polygon points="152,194 178,194 165,216" fill="#E8AD42"/>
+  <polygon points="152,194 165,216 130,216" fill="#A31420"/>
+  <polygon points="68,238 95,216 112,238" fill="#0D4A34"/>
+  <polygon points="95,216 130,216 112,238" fill="#F65B72"/>
+  <polygon points="130,216 148,238 112,238" fill="#E8AD42"/>
+  <polygon points="130,216 165,216 148,238" fill="#0D4A34"/>
+  <polygon points="165,216 192,238 148,238" fill="#A31420"/>
+  <!-- Base Rim -->
+  <rect x="60" y="236" width="140" height="12" rx="6" fill="#D4952A"/>
+  <ellipse cx="130" cy="256" rx="76" ry="7" fill="#0D4A34" opacity="0.12"/>
+  <!-- Outer Sparkles -->
+  <path d="M36 74 L39 83 L48 86 L39 89 L36 98 L33 89 L24 86 L33 83 Z" fill="#E8AD42"/>
+  <path d="M224 44 L227 52 L235 55 L227 58 L224 66 L221 58 L213 55 L221 52 Z" fill="#F65B72"/>
+  <circle cx="222" cy="140" r="4" fill="#0D4A34"/>
+  <circle cx="38" cy="148" r="3.5" fill="#C81E2B"/>
+</svg>

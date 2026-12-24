@@ -1,0 +1,26 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 160 156" fill="none">
+  <!-- Soft shadow -->
+  <ellipse cx="80" cy="144" rx="54" ry="8" fill="#0D4A34" opacity="0.16"/>
+  <!-- Box Body -->
+  <rect x="26" y="64" width="108" height="76" rx="12" fill="#C81E2B"/>
+  <!-- Faceted cozy pattern on box -->
+  <polygon points="26,64 62,64 26,102" fill="#A31420" opacity="0.45"/>
+  <polygon points="134,140 98,140 134,102" fill="#A31420" opacity="0.45"/>
+  <!-- Vertical Ribbon -->
+  <rect x="69" y="64" width="22" height="76" fill="#F7CE68"/>
+  <rect x="75" y="64" width="10" height="76" fill="#E8AD42" opacity="0.5"/>
+  <!-- Box Lid -->
+  <g class="gift-lid">
+    <rect x="20" y="46" width="120" height="24" rx="8" fill="#E02836"/>
+    <rect x="69" y="46" width="22" height="24" fill="#F7CE68"/>
+    <!-- Bow Left & Right -->
+    <path d="M80 48 C62 18, 34 26, 44 46 C48 53, 66 50, 80 48 Z" fill="#F7CE68" stroke="#D4952A" stroke-width="2"/>
+    <path d="M80 48 C98 18, 126 26, 116 46 C112 53, 94 50, 80 48 Z" fill="#F7CE68" stroke="#D4952A" stroke-width="2"/>
+    <circle cx="80" cy="46" r="8" fill="#E8AD42"/>
+  </g>
+  <!-- Sparkles around gift -->
+  <path d="M20 26 L22.5 32.5 L29 35 L22.5 37.5 L20 44 L17.5 37.5 L11 35 L17.5 32.5 Z" fill="#E8AD42"/>
+  <path d="M140 20 L142 25 L147 27 L142 29 L140 34 L138 29 L133 27 L138 25 Z" fill="#F65B72"/>
+  <circle cx="144" cy="86" r="3.5" fill="#0D4A34"/>
+  <circle cx="14" cy="96" r="3" fill="#F65B72"/>
+</svg>

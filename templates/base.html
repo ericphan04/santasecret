@@ -2,8 +2,12 @@
 <html lang="vi">
 <head>
   <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#0D4A34">
   <title>{% block title %}{{ app_title }}{% endblock %}</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Be+Vietnam+Pro:wght@400;500;600;700;800&family=Fraunces:ital,opsz,wght@0,9..144,700;0,9..144,800;1,9..144,700&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
   <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>🎁</text></svg>">
 </head>
@@ -16,7 +20,7 @@
     <span class="brand-name">{{ app_title }}</span>
   </a>
   <nav class="topnav">
-    <a href="{{ url_for('index') }}">Trang chủ</a>
+    <a href="{{ url_for('index') }}" class="hide-xs">Trang chủ</a>
     <a href="{{ url_for('create_page') }}" class="btn btn-ghost btn-sm">Tạo party</a>
     <a href="{{ url_for('settings_page') }}" class="nav-dot" title="Cài đặt">⚙</a>
   </nav>

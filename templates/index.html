@@ -3,9 +3,10 @@
 {% block content %}
 
 <section class="hero">
+  <img src="{{ url_for('static', filename='assets/ornaments.svg') }}" alt="" class="hero-ornaments" aria-hidden="true">
   <div class="hero-copy">
-    <span class="pill">🎄 Mùa quà 2026</span>
-    <h1 class="display">Bốc thăm <em>Secret Santa</em><br>cho cả hội.</h1>
+    <span class="pill">🎄 Mùa Giáng Sinh {{ year }}</span>
+    <h1 class="display">Bốc thăm <em>Secret Santa</em><br>ấm áp cho cả hội.</h1>
     <p class="lede">
       Nhập danh sách, đặt ngân sách, loại trừ những cặp không nên bốc nhau.
       Hệ thống chia tên kín, gửi mail riêng cho từng người, ai cũng có wishlist.
@@ -23,8 +24,7 @@
   </div>
 
   <div class="hero-art" aria-hidden="true">
-    <div class="orb orb-a"></div>
-    <div class="orb orb-b"></div>
+    <img src="{{ url_for('static', filename='assets/snowglobe.svg') }}" alt="" class="hero-globe">
     <div class="card-xmas">
       <div class="card-xmas-top">
         <span class="tag">Party: Văn phòng</span>
