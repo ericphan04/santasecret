@@ -26,17 +26,26 @@
   </div>
   <div class="head-actions">
     {% if party.drawn %}
+      <form method="post" action="{{ url_for('email_send', token=party.token) }}"
+            onsubmit="return confirm('Gửi Gmail thông báo bốc thăm (kèm mã số bí ẩn & wishlist) cho tất cả người chơi ngay bây giờ?');">
+        <input type="hidden" name="participant_id" value="all">
+        <button class="btn btn-pine" {{ 'disabled' if not smtp_ok[0] }}>Gửi Gmail cho tất cả ✉</button>
+      </form>
+      <a class="btn btn-ghost" href="{{ url_for('email_composer', token=party.token) }}">Sửa / Preview mail</a>
       <form method="post" action="{{ url_for('start_game', token=party.token) }}"
-            onsubmit="return confirm('{{ 'Gửi lại mail số bí ẩn cho mọi người?' if party.game_started else 'Bắt đầu trò chơi và gửi mail báo Số bí ẩn cho từng người chơi ngay bây giờ?' }}');">
-        <button class="btn btn-primary" {{ 'disabled' if stats.coded == 0 }}>
+            onsubmit="return confirm('{{ 'Gửi lại Gmail số bí ẩn cho mọi người?' if party.game_started else 'Bắt đầu trò chơi và gửi Gmail báo Số bí ẩn cho từng người chơi ngay bây giờ?' }}');">
+        <button class="btn btn-primary" {{ 'disabled' if stats.coded == 0 or not smtp_ok[0] }}>
           {{ 'Gửi lại số bí ẩn 🎉' if party.game_started else 'Bắt đầu trò chơi 🎉' }}
         </button>
       </form>
-      <a class="btn btn-pine" href="{{ url_for('email_composer', token=party.token) }}">Gửi mail bốc thăm ✉</a>
       <form method="post" action="{{ url_for('reset_draw', token=party.token) }}" onsubmit="return confirm('Xoá kết quả chia tên hiện tại?');">
         <button class="btn btn-ghost">Chia lại</button>
       </form>
     {% else %}
+      <form method="post" action="{{ url_for('remind_wishlist', token=party.token) }}"
+            onsubmit="return confirm('Gửi Gmail mời điền wishlist tới những người chưa nhập (và đã có email)?');">
+        <button class="btn btn-pine" {{ 'disabled' if not smtp_ok[0] or stats.no_wishlist == 0 }}>Gửi Gmail mời điền wishlist 📩</button>
+      </form>
       <a class="btn btn-ghost" href="{{ url_for('email_composer', token=party.token) }}">Preview / Sửa mail ✉</a>
       <form method="post" action="{{ url_for('do_draw', token=party.token) }}"
             {% if stats.no_email == 0 and stats.no_wishlist > 0 %}
@@ -261,13 +270,18 @@
     {% endif %}
 
     <div class="head-actions" style="margin-top:18px;">
+      <form method="post" action="{{ url_for('email_send', token=party.token) }}"
+            onsubmit="return confirm('Gửi Gmail thông báo bốc thăm cho tất cả người chơi?');">
+        <input type="hidden" name="participant_id" value="all">
+        <button class="btn btn-pine" {{ 'disabled' if not smtp_ok[0] }}>Gửi Gmail cho tất cả ✉</button>
+      </form>
       <form method="post" action="{{ url_for('start_game', token=party.token) }}"
-            onsubmit="return confirm('Bắt đầu trò chơi và gửi mail báo Số bí ẩn cho từng người chơi?');">
-        <button class="btn btn-primary" {{ 'disabled' if stats.coded == 0 }}>
-          {{ 'Gửi lại số bí ẩn qua mail 🎉' if party.game_started else 'Bắt đầu trò chơi & gửi số bí ẩn 🎉' }}
+            onsubmit="return confirm('Bắt đầu trò chơi và gửi Gmail báo Số bí ẩn cho từng người chơi?');">
+        <button class="btn btn-primary" {{ 'disabled' if stats.coded == 0 or not smtp_ok[0] }}>
+          {{ 'Gửi lại số bí ẩn qua Gmail 🎉' if party.game_started else 'Bắt đầu trò chơi & gửi số bí ẩn 🎉' }}
         </button>
       </form>
-      <a class="btn btn-ghost" href="{{ url_for('email_composer', token=party.token) }}">Soạn / gửi mail bốc thăm ✉</a>
+      <a class="btn btn-ghost" href="{{ url_for('email_composer', token=party.token) }}">Sửa nội dung mail</a>
     </div>
   </div>
 
