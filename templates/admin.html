@@ -213,7 +213,7 @@
     <form method="post" action="{{ url_for('admin_settings', token=party.token) }}">
       <div class="row-2">
         <label class="field"><span>Tên party</span><input name="party_name" value="{{ party.name }}"></label>
-        <label class="field"><span>Ngày trao quà</span><input type="date" name="event_date" value="{{ party.event_date }}"></label>
+        <label class="field"><span>Ngày & giờ trao quà</span><input type="text" name="event_date" value="{{ party.event_date }}" placeholder="VD: 31/12/2026 lúc 19:00"></label>
       </div>
       <div class="row-2">
         <label class="field"><span>Ngân sách bắt buộc *</span><input name="budget" required value="{{ party.budget or 'Dưới 200k' }}"></label>
