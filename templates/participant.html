@@ -13,6 +13,47 @@
   </div>
 </div>
 
+{% set step1_done = (my_items|length > 0) or me.surprise_mode or (me.wishlist_note|length > 0) %}
+{% set step2_done = receiver is not none %}
+{% set step3_done = me.gift_ready == 1 %}
+{% set step4_done = party.game_started == 1 %}
+<details class="panel guide-box" {{ '' if (step1_done and step3_done) else 'open' }}>
+  <summary class="guide-summary">
+    <span>📖 Hướng dẫn chơi & các bước chuẩn bị quà</span>
+    <span class="tag tag-green">{{ (1 if step1_done else 0) + (1 if step2_done else 0) + (1 if step3_done else 0) + (1 if step4_done else 0) }}/4 bước</span>
+  </summary>
+  <ol class="guide-steps">
+    <li class="guide-step {{ 'done' if step1_done else 'current' }}">
+      <span class="guide-badge">{{ '✓' if step1_done else '1' }}</span>
+      <div>
+        <b>Điền Wishlist của bạn</b>
+        <p>Chọn <b>Giới tính</b> và nhập <b>tối đa 3 món</b> bạn muốn nhận (kèm link shop/ảnh cho dễ mua). Nếu không muốn nghĩ món, chuyển sang tab <b>🎲 Random — Món gì cũng được</b> rồi nhập Giới tính & Màu sắc yêu thích.</p>
+      </div>
+    </li>
+    <li class="guide-step {{ 'done' if step2_done else ('current' if step1_done else '') }}">
+      <span class="guide-badge">{{ '✓' if step2_done else '2' }}</span>
+      <div>
+        <b>Chờ Host chia tên & mở hộp quà bí mật</b>
+        <p>Khi Host chia tên, bạn sẽ nhận Gmail báo <b>Mã số bí ẩn (VD: #47)</b>. Mở hộp quà trên trang này để xem Giới tính & Wishlist của người bí ẩn đó (tên thật được giữ kín hoàn toàn).</p>
+      </div>
+    </li>
+    <li class="guide-step {{ 'done' if step3_done else ('current' if step2_done else '') }}">
+      <span class="guide-badge">{{ '✓' if step3_done else '3' }}</span>
+      <div>
+        <b>Chuẩn bị quà, gói kín & ghi số bí ẩn lên hộp</b>
+        <p>Chọn <b>1 món</b> trong wishlist của họ (hoặc tự chọn theo giới tính & màu sắc nếu là Random) đúng ngân sách <b>{{ party.budget or 'Dưới 200k' }} {{ party.currency }}</b>. Gói quà kín, <b>viết to rõ Mã số bí ẩn lên hộp quà (KHÔNG ghi tên người tặng)</b> rồi bấm nút xác nhận đã gói xong.</p>
+      </div>
+    </li>
+    <li class="guide-step {{ 'done' if step4_done else ('current' if step3_done else '') }}">
+      <span class="guide-badge">{{ '✓' if step4_done else '4' }}</span>
+      <div>
+        <b>Nhận số bí ẩn của mình & chờ Host đọc tên tại tiệc</b>
+        <p>Khi tiệc bắt đầu, Host bấm <b>Bắt đầu trò chơi</b> → hệ thống gửi Gmail báo <b>Số bí ẩn của hộp quà dành cho bạn</b>. Mang số đó đến tiệc và chờ Host đọc tên để nhận quà nhé! 🎉</p>
+      </div>
+    </li>
+  </ol>
+</details>
+
 {% if party.game_started and my_incoming_code %}
 <section class="panel" style="text-align:center;background:linear-gradient(135deg,#C81E2B 0%,#9F1320 100%);border:2.5px solid var(--gold);color:#FFFBF2;margin-bottom:20px;">
   <div style="font-size:12px;letter-spacing:2px;text-transform:uppercase;color:var(--gold-light);font-weight:800;">🎉 TRÒ CHƠI ĐÃ BẮT ĐẦU</div>

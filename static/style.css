@@ -735,6 +735,40 @@ textarea { resize: vertical; min-height: 80px; }
 }
 .join-globe { width: 112px; height: auto; display: block; margin: 0 auto 10px; animation: floaty 4.5s ease-in-out infinite; }
 
+/* Player 4-step interactive guide */
+.guide-box { margin-bottom: 18px; padding: 16px 20px; border: 1.5px solid var(--border-strong); }
+.guide-summary {
+  display: flex; align-items: center; justify-content: space-between; gap: 10px;
+  cursor: pointer; list-style: none; font-family: var(--font-display);
+  font-size: 17px; font-weight: 800; color: var(--pine-deep);
+}
+.guide-summary::-webkit-details-marker { display: none; }
+.guide-steps {
+  list-style: none; padding: 0; margin: 14px 0 0;
+  display: grid; gap: 10px;
+}
+.guide-step {
+  display: flex; gap: 12px; align-items: flex-start;
+  padding: 12px 14px; border-radius: 13px;
+  background: var(--cream); border: 1.5px solid var(--border);
+}
+.guide-step.current {
+  background: var(--gold-soft); border-color: var(--gold);
+}
+.guide-step.done {
+  background: #EBF7F0; border-color: #9AD5B5;
+}
+.guide-badge {
+  display: grid; place-items: center; flex-shrink: 0;
+  width: 28px; height: 28px; border-radius: 9px;
+  background: var(--border-strong); color: var(--pine-deep);
+  font-size: 13px; font-weight: 800; margin-top: 1px;
+}
+.guide-step.current .guide-badge { background: var(--red); color: #FFFBF2; }
+.guide-step.done .guide-badge { background: var(--pine); color: var(--gold-light); }
+.guide-step b { display: block; font-size: 14.5px; color: var(--pine-deep); margin-bottom: 2px; }
+.guide-step p { margin: 0; font-size: 13.3px; color: var(--muted); line-height: 1.55; }
+
 /* ----------------------------------------------------- confetti particles --- */
 .confetti-piece {
   position: fixed; pointer-events: none; z-index: 99;
