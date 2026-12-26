@@ -411,6 +411,7 @@ PLACEHOLDER_DOC = [
     ("{{ party_name }}", "Tên party"),
     ("{{ organizer_name }}", "Tên người tổ chức"),
     ("{{ budget_line }}", "Câu ngân sách bắt buộc, vd: Ngân sách bắt buộc: Dưới 200k VNĐ"),
+    ("{{ party_note }}", "Nội quy / ghi chú bữa tiệc của Host"),
     ("{{ event_date_line }}", "Câu ngày tổ chức"),
     ("{{ wishlist_url }}", "Link wishlist của người được tặng"),
     ("{{ personal_url }}", "Link trang cá nhân của người nhận mail"),
@@ -453,6 +454,7 @@ def email_context(party, giver, receiver, base_url: str) -> dict:
         "receiver_name": rec_display,
         "gift_code": code_str,
         "budget_line": budget_line,
+        "party_note": (party["note"] or "").strip(),
         "event_date_line": event_date_line,
         "wishlist_url": wish_link,
         "personal_url": f"{base_url}/p/{giver['token']}",
@@ -846,11 +848,16 @@ def remind_wishlist(token):
         flash("Không có ai cần nhắc (mọi người đã điền wishlist hoặc chưa có email).", "ok")
         return redirect(url_for("admin", token=token))
     org = next((p["name"] for p in rows if p["is_organizer"]), "Host")
+    note_txt = (party["note"] or "").strip()
+    note_block = (
+        f'<div style="background:#FEF6E0;border:1.5px solid #E4A83C;border-radius:12px;padding:14px 16px;margin:0 0 16px 0;color:#0D4A34;font-size:13.8px;line-height:1.6;">'
+        f'<strong>📜 Nội quy & Lưu ý bữa tiệc:</strong><br>{note_txt}</div>'
+    ) if note_txt else ""
     sent = failed = 0
     errors = []
     for p in targets:
         personal_url = f"{base_url()}/p/{p['token']}"
-        subject = f"📝 {party['name']} — Nhắc nhẹ: Điền wishlist Secret Santa nhé!"
+        subject = f"📝 {party['name']} — Mời bạn điền wishlist Secret Santa nhé!"
         html_body = f"""<!doctype html>
 <html lang="vi"><body style="margin:0;padding:0;background:#FBF3E4;font-family:'Segoe UI',Roboto,Helvetica,Arial,sans-serif;color:#143326;">
   <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background:#FBF3E4;padding:24px 12px;">
@@ -861,7 +868,8 @@ def remind_wishlist(token):
           <h1 style="margin:8px 0 0 0;font-size:22px;color:#FFFBF2;font-family:Georgia,serif;">Chào {p['name']} 🎅</h1>
         </td></tr>
         <tr><td style="padding:22px 24px;font-size:15px;line-height:1.65;color:#4D6B5D;">
-          <p style="margin:0 0 14px 0;">Host <strong style="color:#0D4A34;">{org}</strong> chuẩn bị bấm bốc thăm Secret Santa rồi! Bạn vào link riêng bên dưới để thêm vài món quà gợi ý (có thể kèm link shop & ảnh) để ông già Noel của bạn chọn quà chuẩn gu hơn nhé:</p>
+          <p style="margin:0 0 14px 0;">Host <strong style="color:#0D4A34;">{org}</strong> chuẩn bị bấm bốc thăm Secret Santa rồi! Bạn vào link riêng bên dưới để chọn <b>Giới tính</b> và thêm <b>tối đa 3 món wishlist</b> (hoặc chọn chế độ <b>Random — Món gì cũng được</b>) nhé:</p>
+          {note_block}
           <p style="margin:0 0 18px 0;text-align:center;">
             <a href="{personal_url}" style="display:inline-block;background:#C81E2B;color:#FFFBF2;text-decoration:none;font-weight:700;font-size:15px;padding:13px 26px;border-radius:12px;">📝 Điền wishlist của bạn</a>
           </p>

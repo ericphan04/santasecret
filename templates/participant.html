@@ -15,9 +15,15 @@
     {% if me.gender %}<span class="meta-chip">👤 {{ me.gender }}</span>{% endif %}
     <span class="meta-chip">🎁 Ngân sách bắt buộc: {{ party.budget or 'Dưới 200k' }} {{ party.currency }}</span>
     {% if party.event_date %}<span class="meta-chip">📅 Trao quà: {{ party.event_date }}</span>{% endif %}
-    {% if party.note %}<span class="meta-chip">📝 {{ party.note }}</span>{% endif %}
   </div>
 </div>
+
+{% if party.note %}
+<section class="panel" style="background:var(--gold-soft);border-color:var(--gold);margin-bottom:16px;">
+  <div style="font-family:var(--font-display);font-weight:800;font-size:16px;color:var(--pine-deep);margin-bottom:6px;">📜 Nội quy & Lưu ý bữa tiệc</div>
+  <p style="margin:0;color:var(--pine);font-size:14.2px;line-height:1.65;white-space:pre-line;">{{ party.note }}</p>
+</section>
+{% endif %}
 
 <!-- ====================================================== STAGE 4: GAME STARTED -->
 {% if party.game_started %}
