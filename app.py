@@ -1240,6 +1240,8 @@ def participant(token):
 @app.post("/p/<token>/surprise")
 def save_surprise(token):
     me = participant_or_404(token)
+    if not ensure_not_started(me["party_id"]):
+        return redirect(url_for("participant", token=token))
     gender = (request.form.get("gender") or me["gender"] or "").strip()
     fav_color = (request.form.get("fav_color") or "").strip()
     note = (request.form.get("note") or "").strip()
@@ -1260,6 +1262,8 @@ def save_surprise(token):
 @app.post("/p/<token>/gender")
 def save_gender(token):
     me = participant_or_404(token)
+    if not ensure_not_started(me["party_id"]):
+        return redirect(url_for("participant", token=token))
     gender = (request.form.get("gender") or "").strip()
     if gender not in ("Nam", "Nữ", "Khác"):
         flash("Chọn giới tính hợp lệ (Nam, Nữ hoặc Khác).", "error")
@@ -1270,12 +1274,23 @@ def save_gender(token):
     return redirect(url_for("participant", token=token))
 
 
+def ensure_not_started(party_id: int) -> bool:
+    p = db().execute("SELECT game_started FROM parties WHERE id=?", (party_id,)).fetchone()
+    if p and p["game_started"]:
+        flash("Trò chơi đã bắt đầu — thông tin đã được khoá để tránh thay đổi nhầm.", "warn")
+        return False
+    return True
+
+
 @app.post("/p/<token>/gift-ready")
 def toggle_gift_ready(token):
     me = participant_or_404(token)
     party = db().execute("SELECT * FROM parties WHERE id=?", (me["party_id"],)).fetchone()
     if not party["drawn"] or not me["receiver_id"]:
         abort(403)
+    if party["game_started"]:
+        flash("Trò chơi đã bắt đầu — thông tin đã được khoá.", "warn")
+        return redirect(url_for("participant", token=token))
     new_val = 0 if me["gift_ready"] else 1
     db().execute("UPDATE participants SET gift_ready=? WHERE id=?", (new_val, me["id"]))
     db().commit()
@@ -1316,6 +1331,8 @@ def uploaded_file(filename):
 @app.post("/p/<token>/wishlist")
 def wishlist_add(token):
     me = participant_or_404(token)
+    if not ensure_not_started(me["party_id"]):
+        return redirect(url_for("participant", token=token))
     gender = (request.form.get("gender") or me["gender"] or "").strip()
     if gender not in ("Nam", "Nữ", "Khác"):
         flash("Vui lòng chọn giới tính của bạn trước khi thêm wishlist.", "error")
@@ -1357,6 +1374,8 @@ def wishlist_add(token):
 @app.post("/p/<token>/wishlist/<int:item_id>/delete")
 def wishlist_delete(token, item_id):
     me = participant_or_404(token)
+    if not ensure_not_started(me["party_id"]):
+        return redirect(url_for("participant", token=token))
     row = db().execute("SELECT image_path FROM wishlist_items WHERE id=? AND participant_id=?",
                        (item_id, me["id"])).fetchone()
     db().execute("DELETE FROM wishlist_items WHERE id=? AND participant_id=?", (item_id, me["id"]))
@@ -1390,6 +1409,8 @@ def claim_item(token, item_id):
 @app.post("/p/<token>/note")
 def save_note(token):
     me = participant_or_404(token)
+    if not ensure_not_started(me["party_id"]):
+        return redirect(url_for("participant", token=token))
     db().execute("UPDATE participants SET wishlist_note=? WHERE id=?",
                  ((request.form.get("note") or "").strip(), me["id"]))
     db().commit()

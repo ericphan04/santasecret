@@ -221,13 +221,7 @@ res_adm_codes = client.get(f"/party/{party_token}")
 adm_html = res_adm_codes.get_data(as_text=True)
 check("admin thấy số bí ẩn của người nhận để đọc tên", f"#{auto_code}" in adm_html and me["name"] in adm_html)
 
-client.post(f"/party/{party_token}/start-game", follow_redirects=True)
-res_me_started = client.get(f"/p/{me['token']}")
-me_started_html = res_me_started.get_data(as_text=True)
-check("sau khi bắt đầu trò chơi -> người nhận thấy số bí ẩn và vẫn giữ kín tên người mình tặng chờ Host đọc tên",
-      f"#{auto_code}" in me_started_html and "TRÒ CHƠI ĐÃ BẮT ĐẦU" in me_started_html and f">{santee['name']}<" not in me_started_html)
-
-# Test chế độ Random (món gì cũng được -> giới tính + màu sắc)
+# Test chế độ Random (món gì cũng được -> giới tính + màu sắc) trước khi bắt đầu trò chơi
 res_surp_bad = client.post(f"/p/{santee['token']}/surprise", data={"gender": "Nam", "fav_color": ""}, follow_redirects=True)
 check("chế độ random bắt buộc nhập màu sắc", "màu sắc" in res_surp_bad.get_data(as_text=True))
 
@@ -240,6 +234,15 @@ res_giver_sees_surp = client.get(f"/p/{me['token']}")
 g_html = res_giver_sees_surp.get_data(as_text=True)
 check("người tặng thấy chế độ Random + giới tính + màu sắc của người bí ẩn",
       "Món gì cũng được" in g_html and "Xanh rêu" in g_html and "Nam" in g_html)
+
+client.post(f"/party/{party_token}/start-game", follow_redirects=True)
+res_me_started = client.get(f"/p/{me['token']}")
+me_started_html = res_me_started.get_data(as_text=True)
+check("sau khi bắt đầu trò chơi -> người nhận thấy số bí ẩn và vẫn giữ kín tên người mình tặng chờ Host đọc tên",
+      f"#{auto_code}" in me_started_html and "TRÒ CHƠI ĐÃ BẮT ĐẦU" in me_started_html and f">{santee['name']}<" not in me_started_html)
+
+res_locked = client.post(f"/p/{me['token']}/note", data={"note": "sửa sau khi bắt đầu"}, follow_redirects=True)
+check("sau khi bắt đầu trò chơi -> khoá chỉnh sửa thông tin", "đã được khoá" in res_locked.get_data(as_text=True))
 
 # ----------------------------------------------------------- stale draw + tpl ---
 client.post(f"/party/{party_token}/participants", data={"name": "ThêmMới", "email": ""})
