@@ -129,6 +129,7 @@ DEFAULT_SETTINGS = {
     <tr><td align="center">
       <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="max-width:540px;background:#FFFBF2;border:2px solid #E5D6BC;border-radius:22px;overflow:hidden;">
         <tr><td style="background:#0D4A34;border-bottom:3px solid #E8AD42;padding:24px 26px;text-align:center;">
+          <img src="{{ avatar_url }}" width="68" height="68" alt="SantaDraw" style="width:68px;height:68px;border-radius:50%;border:2.5px solid #E8AD42;display:block;margin:0 auto 10px auto;">
           <div style="font-size:12px;letter-spacing:2px;text-transform:uppercase;color:#F7CE68;font-weight:700;">🎄 {{ party_name }}</div>
           <h1 style="margin:8px 0 0 0;font-size:24px;line-height:1.3;color:#FFFBF2;font-family:Georgia,'Times New Roman',serif;">Chào {{ giver_name }} 🎅</h1>
         </td></tr>
@@ -459,6 +460,7 @@ def email_context(party, giver, receiver, base_url: str) -> dict:
         "wishlist_url": wish_link,
         "personal_url": f"{base_url}/p/{giver['token']}",
         "party_url": f"{base_url}/party/{party['token']}",
+        "avatar_url": f"{base_url}/static/assets/santa-avatar.jpg",
         "year": datetime.now().year,
     }
 
@@ -864,6 +866,7 @@ def remind_wishlist(token):
     <tr><td align="center">
       <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="max-width:520px;background:#FFFBF2;border:2px solid #E5D6BC;border-radius:20px;overflow:hidden;">
         <tr><td style="background:#0D4A34;border-bottom:3px solid #E8AD42;padding:22px 24px;text-align:center;">
+          <img src="{base_url()}/static/assets/santa-avatar.jpg" width="64" height="64" alt="SantaDraw" style="width:64px;height:64px;border-radius:50%;border:2.5px solid #E8AD42;display:block;margin:0 auto 10px auto;">
           <div style="font-size:12px;letter-spacing:2px;text-transform:uppercase;color:#F7CE68;font-weight:700;">🎄 {party['name']}</div>
           <h1 style="margin:8px 0 0 0;font-size:22px;color:#FFFBF2;font-family:Georgia,serif;">Chào {p['name']} 🎅</h1>
         </td></tr>
@@ -1013,6 +1016,7 @@ def start_game(token):
     <tr><td align="center">
       <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="max-width:520px;background:#FFFBF2;border:2px solid #E5D6BC;border-radius:22px;overflow:hidden;">
         <tr><td style="background:#0D4A34;border-bottom:3px solid #E8AD42;padding:24px 24px;text-align:center;">
+          <img src="{base_url()}/static/assets/santa-avatar.jpg" width="68" height="68" alt="SantaDraw" style="width:68px;height:68px;border-radius:50%;border:2.5px solid #E8AD42;display:block;margin:0 auto 10px auto;">
           <div style="font-size:12px;letter-spacing:2px;text-transform:uppercase;color:#F7CE68;font-weight:700;">🎄 {party['name']}</div>
           <h1 style="margin:8px 0 0 0;font-size:24px;color:#FFFBF2;font-family:Georgia,serif;">Tiệc bắt đầu rồi, {rec['name']} ơi! 🎉</h1>
         </td></tr>
