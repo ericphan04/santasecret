@@ -1,6 +1,7 @@
 {% extends "base.html" %}
 {% block title %}Wishlist của {{ owner.name }}{% endblock %}
 {% block content %}
+<div class="player-stack">
 
 <div class="page-head">
   <span class="pill pill-green">🎄 Wishlist · {{ party.name }}</span>
@@ -48,4 +49,5 @@
   {% endif %}
 </section>
 
+</div>
 {% endblock %}
