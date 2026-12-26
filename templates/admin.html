@@ -121,7 +121,9 @@
             {% endif %}
           </td>
           <td>
-            {% if p.wish_count > 0 %}
+            {% if p.surprise_mode %}
+              <span class="tag tag-gold">🎲 Random{% if p.fav_color %} · {{ p.fav_color }}{% endif %}</span>
+            {% elif p.wish_count > 0 %}
               <span class="tag tag-green">✓ {{ p.wish_count }} món</span>
             {% elif p.wishlist_note %}
               <span class="tag tag-gold">✓ ghi chú</span>

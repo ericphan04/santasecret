@@ -12,10 +12,18 @@
 </div>
 
 <section class="panel">
+  {% if owner.surprise_mode %}
+    <div class="banner banner-ok" style="margin:0 0 14px;">
+      <b>🎲 Món gì cũng được — Quà bất ngờ!</b><br>
+      {% if owner.gender %}Giới tính: <b>{{ owner.gender }}</b> · {% endif %}
+      {% if owner.fav_color %}Màu sắc yêu thích: <b>{{ owner.fav_color }}</b>{% endif %}
+    </div>
+  {% endif %}
   {% if owner.wishlist_note %}
     <blockquote class="quote">{{ owner.wishlist_note }}</blockquote>
   {% endif %}
 
+  {% if not owner.surprise_mode %}
   {% if items %}
     <ul class="wishlist readonly">
       {% for item in items %}
@@ -36,6 +44,7 @@
     </ul>
   {% else %}
     <p class="muted">{{ owner.name }} chưa thêm món nào vào wishlist.</p>
+  {% endif %}
   {% endif %}
 </section>
 

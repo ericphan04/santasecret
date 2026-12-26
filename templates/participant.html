@@ -52,6 +52,19 @@
     <span class="sec-num">1</span>
     <h3>Wishlist của Người bí ẩn #{{ me.gift_code }}{% if receiver.gender %} ({{ receiver.gender }}){% endif %}</h3>
   </div>
+  {% if receiver.surprise_mode %}
+    <div class="banner banner-ok" style="margin:10px 0 14px;">
+      <div style="font-weight:800;font-size:15.5px;margin-bottom:6px;">🎲 Món gì cũng được — Quà bất ngờ!</div>
+      <div style="margin-bottom:6px;">Người bí ẩn #{{ me.gift_code }} không đặt món cụ thể — hãy tự chọn quà bất ngờ dựa trên gợi ý sau:</div>
+      <div class="meta-strip" style="margin-top:8px;">
+        {% if receiver.gender %}<span class="meta-chip">👤 Giới tính: <b>{{ receiver.gender }}</b></span>{% endif %}
+        {% if receiver.fav_color %}<span class="meta-chip">🎨 Màu sắc yêu thích: <b>{{ receiver.fav_color }}</b></span>{% endif %}
+      </div>
+    </div>
+    {% if receiver.wishlist_note %}
+      <blockquote class="quote">{{ receiver.wishlist_note }}</blockquote>
+    {% endif %}
+  {% else %}
   {% if receiver.wishlist_note %}
     <blockquote class="quote">{{ receiver.wishlist_note }}</blockquote>
   {% endif %}
@@ -86,6 +99,7 @@
   {% else %}
     <p class="muted">Người bí ẩn #{{ me.gift_code }} chưa thêm món nào. Bạn có thể chọn quà theo cảm nhận hoặc chờ họ cập nhật nhé!</p>
   {% endif %}
+  {% endif %}
 
   <div class="details" style="margin-top:20px;border-style:solid;border-color:var(--gold);background:var(--gold-soft);">
     <strong style="color:var(--pine-deep);font-size:15px;">📦 Gói quà & Ghi số bí ẩn #{{ me.gift_code }}</strong>
@@ -115,10 +129,18 @@
 <section class="panel">
   <div class="sec-head">
     <span class="sec-num pine">{{ '2' if receiver else '1' }}</span>
-    <h3>Wishlist của bạn ({{ my_items|length }}/3 món)</h3>
+    <h3>Wishlist của bạn {% if me.surprise_mode %}(🎲 Random){% else %}({{ my_items|length }}/3 món){% endif %}</h3>
   </div>
-  <div class="banner banner-info" style="margin:8px 0 14px;">
-    Hãy chọn <b>giới tính</b> và nhập <b>tối đa 3 món</b> gợi ý cho đối phương. Người tặng bí mật sẽ chọn <b>1 món</b> trong danh sách này để chuẩn bị quà cho bạn!
+
+  <div class="tabs" data-tabs style="margin:10px 0 14px;">
+    <button type="button" class="tab {{ '' if me.surprise_mode else 'active' }}" data-tab="wish-list">📝 Tự gợi ý (tối đa 3 món)</button>
+    <button type="button" class="tab {{ 'active' if me.surprise_mode else '' }}" data-tab="wish-random">🎲 Random — Món gì cũng được</button>
+  </div>
+
+  <!-- TAB 1: SPECIFIC WISHLIST -->
+  <div class="tab-panel {{ '' if me.surprise_mode else 'active' }}" data-tab-panel="wish-list">
+  <div class="banner banner-info" style="margin:0 0 14px;">
+    Chọn <b>giới tính</b> và nhập <b>tối đa 3 món</b> gợi ý. Người tặng bí mật sẽ chọn <b>1 món</b> trong danh sách này để chuẩn bị quà cho bạn! (Không muốn chọn món cụ thể? Chuyển sang tab <b>🎲 Random — Món gì cũng được</b>.)
   </div>
 
   {% if my_items %}
@@ -189,6 +211,47 @@
     <button class="btn btn-ghost btn-sm">Cập nhật giới tính</button>
   </form>
   {% endif %}
+  </div>
+
+  <!-- TAB 2: RANDOM SURPRISE MODE -->
+  <div class="tab-panel {{ 'active' if me.surprise_mode else '' }}" data-tab-panel="wish-random">
+    {% if me.surprise_mode %}
+      <div class="banner banner-ok" style="margin:0 0 14px;">
+        ✓ Đang bật chế độ <b>🎲 Random — Món gì cũng được</b>! Người tặng sẽ tự chọn quà dựa trên <b>Giới tính: {{ me.gender }}</b> và <b>Màu sắc: {{ me.fav_color }}</b>.
+      </div>
+    {% else %}
+      <div class="banner banner-info" style="margin:0 0 14px;">
+        Không cần nghĩ món cụ thể! Chỉ cần điền <b>Giới tính</b> và <b>Màu sắc yêu thích</b> — người tặng bí mật sẽ tự chọn một món quà bất ngờ thật hợp gu cho bạn 🎁
+      </div>
+    {% endif %}
+    <form method="post" action="{{ url_for('save_surprise', token=me.token) }}" class="stack-form">
+      <div class="row-2">
+        <label class="field">
+          <span>Giới tính của bạn *</span>
+          <select name="gender" required>
+            <option value="">— Chọn giới tính —</option>
+            {% for g in ['Nam', 'Nữ', 'Khác'] %}
+              <option value="{{ g }}" {{ 'selected' if me.gender == g }}>{{ g }}</option>
+            {% endfor %}
+          </select>
+        </label>
+        <label class="field">
+          <span>Màu sắc yêu thích *</span>
+          <input name="fav_color" id="favColorInput" required value="{{ me.fav_color }}" placeholder="VD: Xanh rêu, kem, đen, hồng pastel...">
+        </label>
+      </div>
+      <div class="chips" style="margin-top:-6px;margin-bottom:6px;">
+        {% for col in ['Đen / Trắng', 'Xanh lá / Rêu', 'Kem / Be', 'Đỏ / Hồng pastel', 'Xanh dương', 'Vàng / Nâu ấm'] %}
+          <button type="button" class="chip" style="cursor:pointer;" onclick="document.getElementById('favColorInput').value='{{ col }}'">🎨 {{ col }}</button>
+        {% endfor %}
+      </div>
+      <label class="field">
+        <span>Ghi chú thêm (tuỳ chọn)</span>
+        <input name="note" value="{{ me.wishlist_note }}" placeholder="VD: Không dị ứng gì, không thích đồ quá ngọt...">
+      </label>
+      <button class="btn btn-pine">🎲 Xác nhận: Món gì cũng được!</button>
+    </form>
+  </div>
 
   <form method="post" action="{{ url_for('save_note', token=me.token) }}" class="stack-form" style="margin-top:18px; padding-top:16px; border-top:1.5px dashed var(--border);">
     <label class="field">

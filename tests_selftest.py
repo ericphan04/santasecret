@@ -227,6 +227,20 @@ me_started_html = res_me_started.get_data(as_text=True)
 check("sau khi bắt đầu trò chơi -> người nhận thấy số bí ẩn và vẫn giữ kín tên người mình tặng chờ Host đọc tên",
       f"#{auto_code}" in me_started_html and "TRÒ CHƠI ĐÃ BẮT ĐẦU" in me_started_html and f">{santee['name']}<" not in me_started_html)
 
+# Test chế độ Random (món gì cũng được -> giới tính + màu sắc)
+res_surp_bad = client.post(f"/p/{santee['token']}/surprise", data={"gender": "Nam", "fav_color": ""}, follow_redirects=True)
+check("chế độ random bắt buộc nhập màu sắc", "màu sắc" in res_surp_bad.get_data(as_text=True))
+
+res_surp = client.post(f"/p/{santee['token']}/surprise",
+                       data={"gender": "Nam", "fav_color": "Xanh rêu", "note": "thích đồ thực tế"},
+                       follow_redirects=True)
+check("bật chế độ Random (món gì cũng được)", "Xanh rêu" in res_surp.get_data(as_text=True))
+
+res_giver_sees_surp = client.get(f"/p/{me['token']}")
+g_html = res_giver_sees_surp.get_data(as_text=True)
+check("người tặng thấy chế độ Random + giới tính + màu sắc của người bí ẩn",
+      "Món gì cũng được" in g_html and "Xanh rêu" in g_html and "Nam" in g_html)
+
 # ----------------------------------------------------------- stale draw + tpl ---
 client.post(f"/party/{party_token}/participants", data={"name": "ThêmMới", "email": ""})
 with santa.app.app_context():

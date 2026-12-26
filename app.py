@@ -74,6 +74,8 @@ CREATE TABLE IF NOT EXISTS participants (
     name            TEXT NOT NULL,
     email           TEXT NOT NULL DEFAULT '',
     gender          TEXT NOT NULL DEFAULT '',
+    surprise_mode   INTEGER NOT NULL DEFAULT 0,
+    fav_color       TEXT NOT NULL DEFAULT '',
     token           TEXT NOT NULL UNIQUE,
     wishlist_slug   TEXT NOT NULL UNIQUE,
     is_organizer    INTEGER NOT NULL DEFAULT 0,
@@ -187,6 +189,10 @@ def init_db() -> None:
         conn.execute("ALTER TABLE participants ADD COLUMN gift_code TEXT NOT NULL DEFAULT ''")
     if "gift_ready" not in pcols:
         conn.execute("ALTER TABLE participants ADD COLUMN gift_ready INTEGER NOT NULL DEFAULT 0")
+    if "surprise_mode" not in pcols:
+        conn.execute("ALTER TABLE participants ADD COLUMN surprise_mode INTEGER NOT NULL DEFAULT 0")
+    if "fav_color" not in pcols:
+        conn.execute("ALTER TABLE participants ADD COLUMN fav_color TEXT NOT NULL DEFAULT ''")
     wcols = {r[1] for r in conn.execute("PRAGMA table_info(wishlist_items)").fetchall()}
     if "image_path" not in wcols:
         conn.execute("ALTER TABLE wishlist_items ADD COLUMN image_path TEXT NOT NULL DEFAULT ''")
@@ -298,11 +304,15 @@ def mystery_codes_of(party_id: int):
         (party_id,)).fetchall()
 
 
+def has_wishlist(p) -> bool:
+    return bool(p["wish_count"] > 0 or p["surprise_mode"] or (p["wishlist_note"] or "").strip())
+
+
 def party_stats(party) -> dict:
     pid = party["id"]
     people = participants_of(pid)
     missing = [p["name"] for p in people if not is_email(p["email"])]
-    no_wish = [p["name"] for p in people if p["wish_count"] == 0 and not (p["wishlist_note"] or "").strip()]
+    no_wish = [p["name"] for p in people if not has_wishlist(p)]
     with_email = len(people) - len(missing)
     done = sum(1 for p in people if p["receiver_id"])
     coded = sum(1 for p in people if (p["gift_code"] or "").strip())
@@ -830,7 +840,7 @@ def remind_wishlist(token):
     rows = participants_of(party["id"])
     targets = [
         p for p in rows
-        if is_email(p["email"]) and p["wish_count"] == 0 and not (p["wishlist_note"] or "").strip()
+        if is_email(p["email"]) and not has_wishlist(p)
     ]
     if not targets:
         flash("Không có ai cần nhắc (mọi người đã điền wishlist hoặc chưa có email).", "ok")
@@ -1227,6 +1237,26 @@ def participant(token):
     )
 
 
+@app.post("/p/<token>/surprise")
+def save_surprise(token):
+    me = participant_or_404(token)
+    gender = (request.form.get("gender") or me["gender"] or "").strip()
+    fav_color = (request.form.get("fav_color") or "").strip()
+    note = (request.form.get("note") or "").strip()
+    if gender not in ("Nam", "Nữ", "Khác"):
+        flash("Vui lòng chọn giới tính của bạn.", "error")
+        return redirect(url_for("participant", token=token))
+    if not fav_color:
+        flash("Vui lòng nhập màu sắc bạn thích để người tặng dễ chọn quà.", "error")
+        return redirect(url_for("participant", token=token))
+    db().execute(
+        "UPDATE participants SET surprise_mode=1, gender=?, fav_color=?, wishlist_note=? WHERE id=?",
+        (gender, fav_color, note if note else me["wishlist_note"], me["id"]))
+    db().commit()
+    flash("Đã bật chế độ Random (món gì cũng được)! Người tặng sẽ chọn quà theo giới tính & màu sắc của bạn.", "ok")
+    return redirect(url_for("participant", token=token))
+
+
 @app.post("/p/<token>/gender")
 def save_gender(token):
     me = participant_or_404(token)
@@ -1290,8 +1320,8 @@ def wishlist_add(token):
     if gender not in ("Nam", "Nữ", "Khác"):
         flash("Vui lòng chọn giới tính của bạn trước khi thêm wishlist.", "error")
         return redirect(url_for("participant", token=token))
-    if gender != me["gender"]:
-        db().execute("UPDATE participants SET gender=? WHERE id=?", (gender, me["id"]))
+    if gender != me["gender"] or me["surprise_mode"]:
+        db().execute("UPDATE participants SET gender=?, surprise_mode=0 WHERE id=?", (gender, me["id"]))
     cur_count = db().execute(
         "SELECT COUNT(*) c FROM wishlist_items WHERE participant_id=?", (me["id"],)).fetchone()["c"]
     if cur_count >= 3:
