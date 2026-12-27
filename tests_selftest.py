@@ -298,6 +298,9 @@ parsed = santa.parse_sheet_csv(sample_csv)
 check("parse_sheet_csv đọc đúng tên/email/ghi chú",
       len(parsed) == 2 and parsed[0] == ("Trung Hiếu", "hieu@gmail.com", "thích sách") and parsed[1] == ("Hải Đăng", "", ""))
 
+res_ms = client.get(f"/party/{party_token}/mail-status")
+check("endpoint /mail-status trả JSON hợp lệ", res_ms.status_code == 200 and "has_job" in res_ms.get_json())
+
 res = client.get("/party/khong-ton-tai")
 check("token sai -> 404", res.status_code == 404)
 res = client.get("/health")

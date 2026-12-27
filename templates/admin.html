@@ -60,6 +60,25 @@
   </div>
 </div>
 
+{% if mail_job %}
+<div id="mailJobBanner" class="banner {{ 'banner-warn' if mail_job.status == 'running' or mail_job.failed > 0 else 'banner-ok' }} banner-flex" data-status="{{ mail_job.status }}">
+  <div>
+    {% if mail_job.status == 'running' %}
+      <b>📨 Đang gửi Gmail lần lượt từng người:</b>
+      <span id="mailJobProgress">{{ mail_job.sent + mail_job.failed }}/{{ mail_job.total }}</span>
+      — hiện tại: <b id="mailJobCurrent">{{ mail_job.current_name or 'đang kết nối SMTP…' }}</b>
+    {% else %}
+      <b>📨 Đợt gửi gần nhất ({{ mail_job.job_type }}):</b>
+      <span id="mailJobProgress">{{ mail_job.sent }}/{{ mail_job.total }} thành công{% if mail_job.failed %}, {{ mail_job.failed }} lỗi{% endif %}</span>
+      {% if mail_job.error_summary %}<br><small>{{ mail_job.error_summary }}</small>{% endif %}
+    {% endif %}
+  </div>
+  {% if mail_job.status == 'running' %}
+    <span class="tag tag-gold">⏳ Đang chạy nền…</span>
+  {% endif %}
+</div>
+{% endif %}
+
 {% if stats.no_email > 0 and not party.drawn %}
 <div class="banner banner-warn">
   <b>Chưa đủ email để chia tên (còn thiếu {{ stats.no_email }} người):</b>
@@ -101,7 +120,7 @@
   <div class="panel">
     <div class="table-scroll">
     <table class="table">
-      <thead><tr><th>#</th><th>Tên</th><th>Email</th><th>Wishlist</th><th>Link riêng</th><th></th></tr></thead>
+      <thead><tr><th>#</th><th>Tên</th><th>Email</th><th>Wishlist</th><th>Mail</th><th>Link riêng</th><th></th></tr></thead>
       <tbody>
       {% for p in participants %}
         <tr>
@@ -130,6 +149,24 @@
             {% else %}
               <span class="tag tag-muted">chưa nhập</span>
             {% endif %}
+          </td>
+          <td class="nowrap">
+            <div style="display:inline-flex;align-items:center;gap:6px;">
+              {% if p.last_mail_status == 'sent' %}
+                <span class="tag tag-green" title="Đã gửi lúc {{ p.last_mail_at }}">✓ Đã gửi</span>
+              {% elif p.last_mail_status == 'pending' %}
+                <span class="tag tag-gold">⏳ Đang gửi</span>
+              {% elif p.last_mail_status == 'failed' %}
+                <span class="tag" style="background:var(--pink-soft);color:var(--red-deep);" title="{{ p.last_mail_error }}">✕ Lỗi</span>
+              {% else %}
+                <span class="tag tag-muted">—</span>
+              {% endif %}
+              {% if p.email and smtp_ok[0] %}
+                <form method="post" action="{{ url_for('resend_participant_mail', token=party.token, pid=p.id) }}" style="margin:0;">
+                  <button class="btn btn-ghost btn-sm" style="min-height:28px;padding:3px 9px;font-size:12px;" title="Gửi lại Gmail riêng cho {{ p.name }}">Gửi lại ✉</button>
+                </form>
+              {% endif %}
+            </div>
           </td>
           <td class="nowrap"><a href="{{ url_for('participant', token=p.token) }}" class="mini-link">mở ↗</a></td>
           <td class="right">
@@ -301,4 +338,30 @@
 </section>
 {% endif %}
 
+{% endblock %}
+
+{% block scripts %}
+<script>
+(function () {
+  const banner = document.getElementById('mailJobBanner');
+  if (!banner || banner.dataset.status !== 'running') return;
+  const poll = async () => {
+    try {
+      const res = await fetch('{{ url_for("mail_status", token=party.token) }}');
+      const d = await res.json();
+      if (!d.has_job) return;
+      const prog = document.getElementById('mailJobProgress');
+      const cur = document.getElementById('mailJobCurrent');
+      if (prog) prog.textContent = (d.sent + d.failed) + '/' + d.total;
+      if (cur && d.current_name) cur.textContent = d.current_name;
+      if (d.status !== 'running') {
+        window.location.reload();
+        return;
+      }
+    } catch (e) {}
+    setTimeout(poll, 2000);
+  };
+  setTimeout(poll, 1800);
+})();
+</script>
 {% endblock %}

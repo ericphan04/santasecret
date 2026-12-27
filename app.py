@@ -21,6 +21,8 @@ import secrets
 import smtplib
 import sqlite3
 import sys
+import threading
+import time
 import urllib.error
 import urllib.request
 from datetime import datetime
@@ -83,7 +85,25 @@ CREATE TABLE IF NOT EXISTS participants (
     gift_code       TEXT NOT NULL DEFAULT '',
     gift_ready      INTEGER NOT NULL DEFAULT 0,
     wishlist_note   TEXT NOT NULL DEFAULT '',
+    last_mail_type  TEXT NOT NULL DEFAULT '',
+    last_mail_status TEXT NOT NULL DEFAULT '',
+    last_mail_at    TEXT NOT NULL DEFAULT '',
+    last_mail_error TEXT NOT NULL DEFAULT '',
     created_at      TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS mail_jobs (
+    id              INTEGER PRIMARY KEY AUTOINCREMENT,
+    party_id        INTEGER NOT NULL REFERENCES parties(id) ON DELETE CASCADE,
+    job_type        TEXT NOT NULL,
+    total           INTEGER NOT NULL DEFAULT 0,
+    sent            INTEGER NOT NULL DEFAULT 0,
+    failed          INTEGER NOT NULL DEFAULT 0,
+    current_name    TEXT NOT NULL DEFAULT '',
+    status          TEXT NOT NULL DEFAULT 'running',
+    error_summary   TEXT NOT NULL DEFAULT '',
+    created_at      TEXT NOT NULL,
+    updated_at      TEXT NOT NULL
 );
 
 CREATE TABLE IF NOT EXISTS exclusions (
@@ -194,6 +214,9 @@ def init_db() -> None:
         conn.execute("ALTER TABLE participants ADD COLUMN surprise_mode INTEGER NOT NULL DEFAULT 0")
     if "fav_color" not in pcols:
         conn.execute("ALTER TABLE participants ADD COLUMN fav_color TEXT NOT NULL DEFAULT ''")
+    for col in ("last_mail_type", "last_mail_status", "last_mail_at", "last_mail_error"):
+        if col not in pcols:
+            conn.execute(f"ALTER TABLE participants ADD COLUMN {col} TEXT NOT NULL DEFAULT ''")
     wcols = {r[1] for r in conn.execute("PRAGMA table_info(wishlist_items)").fetchall()}
     if "image_path" not in wcols:
         conn.execute("ALTER TABLE wishlist_items ADD COLUMN image_path TEXT NOT NULL DEFAULT ''")
@@ -620,41 +643,214 @@ def smtp_ready() -> tuple[bool, str]:
     return True, ""
 
 
-def send_mail(to_email: str, subject: str, html_body: str) -> tuple[bool, str]:
-    ok, reason = smtp_ready()
-    if not ok:
-        return False, reason
+def _open_smtp():
     host = get_setting("smtp_host").strip()
     try:
         port = int(get_setting("smtp_port").strip() or 587)
-    except ValueError:
-        return False, "SMTP port không hợp lệ."
+    except ValueError as exc:
+        raise DrawError("SMTP port không hợp lệ.") from exc
     mode = get_setting("smtp_encryption").strip().lower()
     user = get_setting("smtp_user").strip()
     password = get_setting("smtp_password")
+    if mode == "ssl":
+        server = smtplib.SMTP_SSL(host, port, timeout=25)
+    else:
+        server = smtplib.SMTP(host, port, timeout=25)
+        if mode == "starttls":
+            server.starttls()
+    server.login(user, password)
+    return server
+
+
+def _build_email_msg(to_email: str, subject: str, html_body: str) -> EmailMessage:
+    user = get_setting("smtp_user").strip()
     from_email = (get_setting("smtp_from_email").strip() or user)
     from_name = get_setting("smtp_from_name").strip() or APP_TITLE
-
     msg = EmailMessage()
     msg["Subject"] = subject
     msg["From"] = formataddr((from_name, from_email))
     msg["To"] = to_email
     msg.set_content(re.sub(r"<[^>]+>", " ", html_body)[:4000])
     msg.add_alternative(html_body, subtype="html")
+    return msg
 
+
+def send_mail(to_email: str, subject: str, html_body: str) -> tuple[bool, str]:
+    ok, reason = smtp_ready()
+    if not ok:
+        return False, reason
     try:
-        if mode == "ssl":
-            server = smtplib.SMTP_SSL(host, port, timeout=25)
-        else:
-            server = smtplib.SMTP(host, port, timeout=25)
-            if mode == "starttls":
-                server.starttls()
-        with server:
-            server.login(user, password)
+        msg = _build_email_msg(to_email, subject, html_body)
+        with _open_smtp() as server:
             server.send_message(msg)
         return True, ""
     except Exception as exc:
         return False, f"{type(exc).__name__}: {exc}"
+
+
+MAIL_DELAY_SEC = float(os.environ.get("SANTA_MAIL_DELAY", "1.5"))
+
+
+def _run_mail_job(job_id: int, party_id: int, job_type: str, items: list[dict]) -> None:
+    """Gửi mail tuần tự từng người (xong người này delay rồi mới tới người tiếp theo)."""
+    with app.app_context():
+        conn = db()
+        sent = failed = 0
+        errors = []
+        server = None
+        try:
+            for idx, item in enumerate(items):
+                pid = item["pid"]
+                name = item["name"]
+                to_email = item["email"]
+                subject = item["subject"]
+                html_body = item["html"]
+
+                conn.execute(
+                    "UPDATE mail_jobs SET current_name=?, updated_at=? WHERE id=?",
+                    (f"{name} ({idx + 1}/{len(items)})", now_iso(), job_id))
+                conn.commit()
+
+                ok = False
+                err = ""
+                for attempt in range(2):
+                    try:
+                        if server is None:
+                            server = _open_smtp()
+                        msg = _build_email_msg(to_email, subject, html_body)
+                        server.send_message(msg)
+                        ok = True
+                        break
+                    except Exception as exc:
+                        err = f"{type(exc).__name__}: {exc}"
+                        try:
+                            if server is not None:
+                                server.quit()
+                        except Exception:
+                            pass
+                        server = None
+                        if attempt == 0:
+                            time.sleep(2.0)
+
+                if ok:
+                    sent += 1
+                    conn.execute(
+                        "UPDATE participants SET last_mail_type=?, last_mail_status='sent', last_mail_at=?, last_mail_error='' WHERE id=?",
+                        (job_type, now_iso(), pid))
+                else:
+                    failed += 1
+                    errors.append(f"{name}: {err}")
+                    conn.execute(
+                        "UPDATE participants SET last_mail_type=?, last_mail_status='failed', last_mail_at=?, last_mail_error=? WHERE id=?",
+                        (job_type, now_iso(), err[:240], pid))
+
+                conn.execute(
+                    "UPDATE mail_jobs SET sent=?, failed=?, error_summary=?, updated_at=? WHERE id=?",
+                    (sent, failed, " | ".join(errors[:3]), now_iso(), job_id))
+                conn.commit()
+
+                if idx + 1 < len(items) and MAIL_DELAY_SEC > 0:
+                    time.sleep(MAIL_DELAY_SEC)
+        finally:
+            if server is not None:
+                try:
+                    server.quit()
+                except Exception:
+                    pass
+            conn.execute(
+                "UPDATE mail_jobs SET status='done', current_name='', updated_at=? WHERE id=?",
+                (now_iso(), job_id))
+            conn.commit()
+
+
+def enqueue_mail_job(party_id: int, job_type: str, items: list[dict]) -> int:
+    conn = db()
+    for it in items:
+        conn.execute(
+            "UPDATE participants SET last_mail_type=?, last_mail_status='pending', last_mail_error='' WHERE id=?",
+            (job_type, it["pid"]))
+    cur = conn.execute(
+        "INSERT INTO mail_jobs(party_id, job_type, total, sent, failed, current_name, status, created_at, updated_at) "
+        "VALUES (?,?,?,0,0,'','running',?,?)",
+        (party_id, job_type, len(items), now_iso(), now_iso()))
+    job_id = cur.lastrowid
+    conn.commit()
+    if app.testing or os.environ.get("SANTA_SYNC_MAIL") == "1":
+        _run_mail_job(job_id, party_id, job_type, items)
+    else:
+        t = threading.Thread(target=_run_mail_job, args=(job_id, party_id, job_type, items), daemon=True)
+        t.start()
+    return job_id
+
+
+def latest_mail_job(party_id: int):
+    return db().execute(
+        "SELECT * FROM mail_jobs WHERE party_id=? ORDER BY id DESC LIMIT 1",
+        (party_id,)).fetchone()
+
+
+def build_wishlist_mail(party, p, org_name: str, root_url: str) -> tuple[str, str]:
+    note_txt = (party["note"] or "").strip()
+    note_block = (
+        f'<div style="background:#FEF6E0;border:1.5px solid #E4A83C;border-radius:12px;padding:14px 16px;margin:0 0 16px 0;color:#0D4A34;font-size:13.8px;line-height:1.6;">'
+        f'<strong>📜 Nội quy & Lưu ý bữa tiệc:</strong><br>{note_txt}</div>'
+    ) if note_txt else ""
+    personal_url = f"{root_url}/p/{p['token']}"
+    subject = f"📝 {party['name']} — Mời bạn điền wishlist Secret Santa nhé!"
+    html_body = f"""<!doctype html>
+<html lang="vi"><body style="margin:0;padding:0;background:#FBF3E4;font-family:'Segoe UI',Roboto,Helvetica,Arial,sans-serif;color:#143326;">
+  <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background:#FBF3E4;padding:24px 12px;">
+    <tr><td align="center">
+      <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="max-width:520px;background:#FFFBF2;border:2px solid #E5D6BC;border-radius:20px;overflow:hidden;">
+        <tr><td style="background:#0D4A34;border-bottom:3px solid #E8AD42;padding:22px 24px;text-align:center;">
+          <img src="{root_url}/static/assets/santa-avatar.jpg" width="64" height="64" alt="SantaDraw" style="width:64px;height:64px;border-radius:50%;border:2.5px solid #E8AD42;display:block;margin:0 auto 10px auto;">
+          <div style="font-size:12px;letter-spacing:2px;text-transform:uppercase;color:#F7CE68;font-weight:700;">🎄 {party['name']}</div>
+          <h1 style="margin:8px 0 0 0;font-size:22px;color:#FFFBF2;font-family:Georgia,serif;">Chào {p['name']} 🎅</h1>
+        </td></tr>
+        <tr><td style="padding:22px 24px;font-size:15px;line-height:1.65;color:#4D6B5D;">
+          <p style="margin:0 0 14px 0;">Host <strong style="color:#0D4A34;">{org_name}</strong> chuẩn bị bấm bốc thăm Secret Santa rồi! Bạn vào link riêng bên dưới để chọn <b>Giới tính</b> và thêm <b>tối đa 3 món wishlist</b> (hoặc chọn chế độ <b>Random — Món gì cũng được</b>) nhé:</p>
+          {note_block}
+          <p style="margin:0 0 18px 0;text-align:center;">
+            <a href="{personal_url}" style="display:inline-block;background:#C81E2B;color:#FFFBF2;text-decoration:none;font-weight:700;font-size:15px;padding:13px 26px;border-radius:12px;">📝 Điền wishlist của bạn</a>
+          </p>
+          <p style="margin:0;font-size:12.5px;color:#527062;text-align:center;">🔒 Đây là link cá nhân của riêng bạn — giữ kín để xem kết quả sau khi bốc thăm nhé.</p>
+        </td></tr>
+      </table>
+    </td></tr>
+  </table>
+</body></html>"""
+    return subject, html_body
+
+
+def build_start_mail(party, rec, code: str, root_url: str) -> tuple[str, str]:
+    personal_url = f"{root_url}/p/{rec['token']}"
+    subject = f"🎉 {party['name']} — Trò chơi bắt đầu! Số bí ẩn quà của bạn là #{code}"
+    html_body = f"""<!doctype html>
+<html lang="vi"><body style="margin:0;padding:0;background:#FBF3E4;font-family:'Segoe UI',Roboto,Helvetica,Arial,sans-serif;color:#143326;">
+  <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background:#FBF3E4;padding:24px 12px;">
+    <tr><td align="center">
+      <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="max-width:520px;background:#FFFBF2;border:2px solid #E5D6BC;border-radius:22px;overflow:hidden;">
+        <tr><td style="background:#0D4A34;border-bottom:3px solid #E8AD42;padding:24px 24px;text-align:center;">
+          <img src="{root_url}/static/assets/santa-avatar.jpg" width="68" height="68" alt="SantaDraw" style="width:68px;height:68px;border-radius:50%;border:2.5px solid #E8AD42;display:block;margin:0 auto 10px auto;">
+          <div style="font-size:12px;letter-spacing:2px;text-transform:uppercase;color:#F7CE68;font-weight:700;">🎄 {party['name']}</div>
+          <h1 style="margin:8px 0 0 0;font-size:24px;color:#FFFBF2;font-family:Georgia,serif;">Tiệc bắt đầu rồi, {rec['name']} ơi! 🎉</h1>
+        </td></tr>
+        <tr><td style="padding:24px;text-align:center;color:#4D6B5D;font-size:15px;line-height:1.65;">
+          <p style="margin:0 0 16px 0;">Món quà Secret Santa dành riêng cho bạn mang <strong>số bí ẩn</strong>:</p>
+          <div style="display:inline-block;background:#C81E2B;border:3px solid #E8AD42;border-radius:18px;padding:18px 36px;margin:0 0 20px 0;">
+            <div style="font-size:11px;letter-spacing:2px;text-transform:uppercase;color:#F7CE68;font-weight:700;">SỐ BÍ ẨN CỦA BẠN</div>
+            <div style="font-size:42px;font-weight:800;color:#FFFBF2;line-height:1.15;margin-top:4px;font-family:Georgia,serif;">#{code}</div>
+          </div>
+          <p style="margin:0 0 18px 0;">Hãy giữ số <strong style="color:#0D4A34;">#{code}</strong> này đến buổi tiệc và <strong>chờ Host đọc tên</strong> nhé! 🎅</p>
+          <p style="margin:0;">
+            <a href="{personal_url}" style="display:inline-block;background:#0D4A34;color:#FFFBF2;text-decoration:none;font-weight:700;font-size:14px;padding:11px 22px;border-radius:11px;">Mở trang cá nhân</a>
+          </p>
+        </td></tr>
+      </table>
+    </td></tr>
+  </table>
+</body></html>"""
+    return subject, html_body
 
 
 def base_url() -> str:
@@ -758,11 +954,31 @@ def admin(token):
         participants=rows,
         exclusions=exclusions_of(party["id"]),
         mystery_codes=mystery_codes_of(party["id"]) if party["drawn"] else [],
+        mail_job=latest_mail_job(party["id"]),
         stats=party_stats(party),
         fresh=request.args.get("fresh"),
         smtp_ok=smtp_ready(),
         base=base_url(),
     )
+
+
+@app.get("/party/<token>/mail-status")
+def mail_status(token):
+    party = party_or_404(token)
+    job = latest_mail_job(party["id"])
+    if not job:
+        return jsonify({"has_job": False})
+    return jsonify({
+        "has_job": True,
+        "id": job["id"],
+        "job_type": job["job_type"],
+        "total": job["total"],
+        "sent": job["sent"],
+        "failed": job["failed"],
+        "current_name": job["current_name"],
+        "status": job["status"],
+        "error_summary": job["error_summary"],
+    })
 
 
 @app.post("/party/<token>/settings")
@@ -838,60 +1054,79 @@ def delete_participant(token, pid):
     return redirect(url_for("admin", token=token))
 
 
+@app.post("/party/<token>/participants/<int:pid>/resend-mail")
+def resend_participant_mail(token, pid):
+    party = party_or_404(token)
+    ok_smtp, reason = smtp_ready()
+    if not ok_smtp:
+        flash(reason, "error")
+        return redirect(url_for("admin", token=token))
+    rows = participants_of(party["id"])
+    p = next((r for r in rows if r["id"] == pid), None)
+    if p is None:
+        abort(404)
+    if not is_email(p["email"]):
+        flash(f"{p['name']} chưa có email hợp lệ.", "error")
+        return redirect(url_for("admin", token=token))
+
+    root = base_url()
+    org = next((r["name"] for r in rows if r["is_organizer"]), "Host")
+    if party["game_started"]:
+        row_in = db().execute(
+            "SELECT gift_code FROM participants WHERE party_id=? AND receiver_id=? AND gift_code != '' LIMIT 1",
+            (party["id"], p["id"])).fetchone()
+        if not row_in:
+            flash(f"Chưa có mã số bí ẩn dành cho {p['name']}.", "error")
+            return redirect(url_for("admin", token=token))
+        job_type = "start"
+        subject, html_body = build_start_mail(party, p, row_in["gift_code"], root)
+    elif party["drawn"] and p["receiver_id"]:
+        receiver = db().execute("SELECT * FROM participants WHERE id=?", (p["receiver_id"],)).fetchone()
+        ctx = email_context(party, p, receiver, root)
+        try:
+            subject = render_template_string_safe(get_setting("email_subject"), ctx)
+            html_body = render_template_string_safe(get_setting("email_body"), ctx)
+        except DrawError as exc:
+            flash(str(exc), "error")
+            return redirect(url_for("admin", token=token))
+        job_type = "draw"
+    else:
+        job_type = "wishlist"
+        subject, html_body = build_wishlist_mail(party, p, org, root)
+
+    enqueue_mail_job(party["id"], job_type, [{
+        "pid": p["id"], "name": p["name"], "email": p["email"],
+        "subject": subject, "html": html_body,
+    }])
+    flash(f"Đang gửi lại Gmail cho {p['name']} ({p['email']})…", "ok")
+    return redirect(url_for("admin", token=token))
+
+
 @app.post("/party/<token>/remind-wishlist")
 def remind_wishlist(token):
     party = party_or_404(token)
+    ok_smtp, reason = smtp_ready()
+    if not ok_smtp:
+        flash(reason, "error")
+        return redirect(url_for("admin", token=token))
     rows = participants_of(party["id"])
+    only_unsent = request.form.get("only_unsent") == "1"
     targets = [
         p for p in rows
         if is_email(p["email"]) and not has_wishlist(p)
+        and (not only_unsent or not (p["last_mail_type"] == "wishlist" and p["last_mail_status"] == "sent"))
     ]
     if not targets:
-        flash("Không có ai cần nhắc (mọi người đã điền wishlist hoặc chưa có email).", "ok")
+        flash("Không có ai cần gửi (mọi người đã điền wishlist hoặc đã nhận mail).", "ok")
         return redirect(url_for("admin", token=token))
     org = next((p["name"] for p in rows if p["is_organizer"]), "Host")
-    note_txt = (party["note"] or "").strip()
-    note_block = (
-        f'<div style="background:#FEF6E0;border:1.5px solid #E4A83C;border-radius:12px;padding:14px 16px;margin:0 0 16px 0;color:#0D4A34;font-size:13.8px;line-height:1.6;">'
-        f'<strong>📜 Nội quy & Lưu ý bữa tiệc:</strong><br>{note_txt}</div>'
-    ) if note_txt else ""
-    sent = failed = 0
-    errors = []
+    root = base_url()
+    items = []
     for p in targets:
-        personal_url = f"{base_url()}/p/{p['token']}"
-        subject = f"📝 {party['name']} — Mời bạn điền wishlist Secret Santa nhé!"
-        html_body = f"""<!doctype html>
-<html lang="vi"><body style="margin:0;padding:0;background:#FBF3E4;font-family:'Segoe UI',Roboto,Helvetica,Arial,sans-serif;color:#143326;">
-  <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background:#FBF3E4;padding:24px 12px;">
-    <tr><td align="center">
-      <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="max-width:520px;background:#FFFBF2;border:2px solid #E5D6BC;border-radius:20px;overflow:hidden;">
-        <tr><td style="background:#0D4A34;border-bottom:3px solid #E8AD42;padding:22px 24px;text-align:center;">
-          <img src="{base_url()}/static/assets/santa-avatar.jpg" width="64" height="64" alt="SantaDraw" style="width:64px;height:64px;border-radius:50%;border:2.5px solid #E8AD42;display:block;margin:0 auto 10px auto;">
-          <div style="font-size:12px;letter-spacing:2px;text-transform:uppercase;color:#F7CE68;font-weight:700;">🎄 {party['name']}</div>
-          <h1 style="margin:8px 0 0 0;font-size:22px;color:#FFFBF2;font-family:Georgia,serif;">Chào {p['name']} 🎅</h1>
-        </td></tr>
-        <tr><td style="padding:22px 24px;font-size:15px;line-height:1.65;color:#4D6B5D;">
-          <p style="margin:0 0 14px 0;">Host <strong style="color:#0D4A34;">{org}</strong> chuẩn bị bấm bốc thăm Secret Santa rồi! Bạn vào link riêng bên dưới để chọn <b>Giới tính</b> và thêm <b>tối đa 3 món wishlist</b> (hoặc chọn chế độ <b>Random — Món gì cũng được</b>) nhé:</p>
-          {note_block}
-          <p style="margin:0 0 18px 0;text-align:center;">
-            <a href="{personal_url}" style="display:inline-block;background:#C81E2B;color:#FFFBF2;text-decoration:none;font-weight:700;font-size:15px;padding:13px 26px;border-radius:12px;">📝 Điền wishlist của bạn</a>
-          </p>
-          <p style="margin:0;font-size:12.5px;color:#527062;text-align:center;">🔒 Đây là link cá nhân của riêng bạn — giữ kín để xem kết quả sau khi bốc thăm nhé.</p>
-        </td></tr>
-      </table>
-    </td></tr>
-  </table>
-</body></html>"""
-        ok, err = send_mail(p["email"], subject, html_body)
-        if ok:
-            sent += 1
-        else:
-            failed += 1
-            errors.append(f"{p['name']}: {err}")
-    msg = f"Đã gửi mail nhắc điền wishlist: {sent} thành công"
-    if failed:
-        msg += f", {failed} lỗi — " + " | ".join(errors[:2])
-    flash(msg, "ok" if not failed else "warn")
+        subject, html_body = build_wishlist_mail(party, p, org, root)
+        items.append({"pid": p["id"], "name": p["name"], "email": p["email"], "subject": subject, "html": html_body})
+    enqueue_mail_job(party["id"], "wishlist", items)
+    flash(f"Đang gửi lần lượt từng người tới {len(items)} Gmail (delay {MAIL_DELAY_SEC}s/người). Theo dõi tiến độ ngay trên trang!", "ok")
     return redirect(url_for("admin", token=token))
 
 
@@ -992,7 +1227,6 @@ def start_game(token):
         flash("Chưa có ai điền số bí ẩn cho gói quà.", "error")
         return redirect(url_for("admin", token=token))
     rows = participants_of(party["id"])
-    # Map receiver_id -> gift_code (từ người tặng)
     code_for_receiver = {
         r["receiver_id"]: r["gift_code"]
         for r in rows
@@ -1001,52 +1235,24 @@ def start_game(token):
     db().execute("UPDATE parties SET game_started=1, started_at=? WHERE id=?", (now_iso(), party["id"]))
     db().commit()
 
-    sent = failed = skipped = 0
-    errors = []
+    ok_smtp, _ = smtp_ready()
+    if not ok_smtp:
+        flash("🎉 Trò chơi đã bắt đầu! (Chưa cấu hình SMTP nên chưa gửi Gmail.)", "warn")
+        return redirect(url_for("admin", token=token))
+
+    root = base_url()
+    items = []
     for rec in rows:
         code = code_for_receiver.get(rec["id"], "")
         if not code or not is_email(rec["email"]):
-            skipped += 1
             continue
-        personal_url = f"{base_url()}/p/{rec['token']}"
-        subject = f"🎉 {party['name']} — Trò chơi bắt đầu! Số bí ẩn quà của bạn là #{code}"
-        html_body = f"""<!doctype html>
-<html lang="vi"><body style="margin:0;padding:0;background:#FBF3E4;font-family:'Segoe UI',Roboto,Helvetica,Arial,sans-serif;color:#143326;">
-  <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background:#FBF3E4;padding:24px 12px;">
-    <tr><td align="center">
-      <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="max-width:520px;background:#FFFBF2;border:2px solid #E5D6BC;border-radius:22px;overflow:hidden;">
-        <tr><td style="background:#0D4A34;border-bottom:3px solid #E8AD42;padding:24px 24px;text-align:center;">
-          <img src="{base_url()}/static/assets/santa-avatar.jpg" width="68" height="68" alt="SantaDraw" style="width:68px;height:68px;border-radius:50%;border:2.5px solid #E8AD42;display:block;margin:0 auto 10px auto;">
-          <div style="font-size:12px;letter-spacing:2px;text-transform:uppercase;color:#F7CE68;font-weight:700;">🎄 {party['name']}</div>
-          <h1 style="margin:8px 0 0 0;font-size:24px;color:#FFFBF2;font-family:Georgia,serif;">Tiệc bắt đầu rồi, {rec['name']} ơi! 🎉</h1>
-        </td></tr>
-        <tr><td style="padding:24px;text-align:center;color:#4D6B5D;font-size:15px;line-height:1.65;">
-          <p style="margin:0 0 16px 0;">Món quà Secret Santa dành riêng cho bạn mang <strong>số bí ẩn</strong>:</p>
-          <div style="display:inline-block;background:#C81E2B;border:3px solid #E8AD42;border-radius:18px;padding:18px 36px;margin:0 0 20px 0;">
-            <div style="font-size:11px;letter-spacing:2px;text-transform:uppercase;color:#F7CE68;font-weight:700;">SỐ BÍ ẨN CỦA BẠN</div>
-            <div style="font-size:42px;font-weight:800;color:#FFFBF2;line-height:1.15;margin-top:4px;font-family:Georgia,serif;">#{code}</div>
-          </div>
-          <p style="margin:0 0 18px 0;">Hãy giữ số <strong style="color:#0D4A34;">#{code}</strong> này đến buổi tiệc và <strong>chờ Host đọc tên</strong> nhé! 🎅</p>
-          <p style="margin:0;">
-            <a href="{personal_url}" style="display:inline-block;background:#0D4A34;color:#FFFBF2;text-decoration:none;font-weight:700;font-size:14px;padding:11px 22px;border-radius:11px;">Mở trang cá nhân</a>
-          </p>
-        </td></tr>
-      </table>
-    </td></tr>
-  </table>
-</body></html>"""
-        ok, err = send_mail(rec["email"], subject, html_body)
-        if ok:
-            sent += 1
-        else:
-            failed += 1
-            errors.append(f"{rec['name']}: {err}")
-    msg = f"🎉 Trò chơi đã bắt đầu! Gửi số bí ẩn: {sent} thành công"
-    if failed:
-        msg += f", {failed} lỗi — " + " | ".join(errors[:2])
-    if skipped:
-        msg += f", {skipped} chưa có số"
-    flash(msg, "ok" if not failed else "warn")
+        subject, html_body = build_start_mail(party, rec, code, root)
+        items.append({"pid": rec["id"], "name": rec["name"], "email": rec["email"], "subject": subject, "html": html_body})
+    if items:
+        enqueue_mail_job(party["id"], "start", items)
+        flash(f"🎉 Trò chơi đã bắt đầu! Đang gửi lần lượt số bí ẩn tới {len(items)} Gmail (delay {MAIL_DELAY_SEC}s/người).", "ok")
+    else:
+        flash("🎉 Trò chơi đã bắt đầu!", "ok")
     return redirect(url_for("admin", token=token))
 
 
@@ -1125,42 +1331,42 @@ def email_send(token):
     if not party["drawn"]:
         flash("Chưa chia tên thì chưa gửi được.", "error")
         return redirect(url_for("admin", token=token))
+    ok_smtp, reason = smtp_ready()
+    if not ok_smtp:
+        flash(reason, "error")
+        return redirect(url_for("admin", token=token))
     target = request.form.get("participant_id")
+    only_unsent = request.form.get("only_unsent") == "1"
     rows = participants_of(party["id"])
     if target and target != "all":
         rows = [r for r in rows if str(r["id"]) == str(target)]
     subject_tpl = get_setting("email_subject")
     body_tpl = get_setting("email_body")
-    sent = failed = skipped = 0
+    root = base_url()
+    items = []
     errors = []
     for giver in rows:
-        if not giver["receiver_id"]:
-            skipped += 1
+        if not giver["receiver_id"] or not is_email(giver["email"]):
             continue
-        if not giver["email"]:
-            skipped += 1
+        if only_unsent and giver["last_mail_type"] == "draw" and giver["last_mail_status"] == "sent":
             continue
         receiver = db().execute("SELECT * FROM participants WHERE id=?", (giver["receiver_id"],)).fetchone()
-        ctx = email_context(party, giver, receiver, base_url())
+        ctx = email_context(party, giver, receiver, root)
         try:
             subject = render_template_string_safe(subject_tpl, ctx)
             body = render_template_string_safe(body_tpl, ctx)
         except DrawError as exc:
-            failed += 1
             errors.append(f"{giver['name']}: {exc}")
             continue
-        ok, err = send_mail(giver["email"], subject, body)
-        if ok:
-            sent += 1
-        else:
-            failed += 1
-            errors.append(f"{giver['name']} <{giver['email']}>: {err}")
-    msg = f"Gửi xong: {sent} thành công"
-    if failed:
-        msg += f", {failed} lỗi"
-    if skipped:
-        msg += f", {skipped} bỏ qua (thiếu mail/chưa chia)"
-    flash(msg + ((" — " + " | ".join(errors[:3])) if errors else ""), "ok" if not failed else "warn")
+        items.append({"pid": giver["id"], "name": giver["name"], "email": giver["email"], "subject": subject, "html": body})
+    if errors:
+        flash("Template lỗi: " + " | ".join(errors[:2]), "error")
+        return redirect(url_for("admin", token=token))
+    if not items:
+        flash("Không có ai cần gửi (mọi người đã nhận mail hoặc thiếu email).", "ok")
+        return redirect(url_for("admin", token=token))
+    enqueue_mail_job(party["id"], "draw", items)
+    flash(f"Đang gửi lần lượt từng người tới {len(items)} Gmail (delay {MAIL_DELAY_SEC}s/người). Theo dõi tiến độ ngay trên trang!", "ok")
     return redirect(url_for("admin", token=token))
 
 
